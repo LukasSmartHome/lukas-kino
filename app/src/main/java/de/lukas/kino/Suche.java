@@ -258,7 +258,8 @@ final class Suche {
             for (Eintrag<T> e : ix.alle) {
                 if (da.contains(e.wert)) continue;
                 int d = fehler(e, qk, ws);
-                if (d < 99) l.add(new Fund<>(e, 900 - d * 200, AEHNLICH));
+                // „atraction“: Attraction vor Attraction 2 – der kürzere Rest zählt
+                if (d < 99) l.add(new Fund<>(e, 900 - d * 200 - Math.min(90, Math.abs(e.titelK.length() - qk.length())), AEHNLICH));
             }
         }
         if (l.isEmpty() && qk.length() >= 5) {
@@ -413,7 +414,8 @@ final class Suche {
             int g = qk.length() <= 8 ? 1 : 2;
             for (String k : new String[]{e.titelK, e.originalK}) {
                 if (k.length() < qk.length() - 2) continue;
-                int d = abstand(qk, k.length() > qk.length() ? k.substring(0, qk.length()) : k, g);
+                int d = 99;                          // Anfang des Titels, auch einen Buchstaben kürzer oder länger („jon wick“)
+                for (int n = qk.length() - 1; n <= qk.length() + 1; n++) d = Math.min(d, abstand(qk, k.length() > n ? k.substring(0, n) : k, g));
                 if (d <= g) return d;
             }
         }

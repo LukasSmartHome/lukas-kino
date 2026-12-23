@@ -546,7 +546,8 @@
         ix.alle.forEach(function (e) {
           if (da.has(e)) return;
           const d = fehler(e, qk, ws);
-          if (d < 99) l.push({ e: e, punkte: 900 - d * 200, art: AEHNLICH });
+          // „atraction“: Attraction vor Attraction 2 – der kürzere Rest zählt
+          if (d < 99) l.push({ e: e, punkte: 900 - d * 200 - Math.min(90, Math.abs(e.titelK.length - qk.length)), art: AEHNLICH });
         });
       }
       if (!l.length && qk.length >= 5) {
@@ -687,7 +688,8 @@
         for (let i = 0; i < 2; i++) {
           const k = l[i];
           if (k.length < qk.length - 2) continue;
-          const d = abstand(qk, k.length > qk.length ? k.substring(0, qk.length) : k, g);
+          let d = 99;                                // Anfang des Titels, auch einen Buchstaben kürzer oder länger („jon wick“)
+          for (let n = qk.length - 1; n <= qk.length + 1; n++) d = Math.min(d, abstand(qk, k.length > n ? k.substring(0, n) : k, g));
           if (d <= g) return d;
         }
       }

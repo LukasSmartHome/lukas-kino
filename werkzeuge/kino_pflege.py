@@ -303,14 +303,17 @@ def youtube_kandidaten(e, nur_deutsch=False):
             # vor „ - “/„:“), und eine Jahreszahl im Videotitel muss passen – sonst landet z. B. „In the Line of Fire“
             # bei „A Line of Fire“ oder „Der Passfälscher (2022)“ bei „Der Fälscher (2025)“
             pad = " " + nt + " "
+            jahre = [int(x) for x in re.findall(r"\b(19[0-9]{2}|20[0-9]{2})\b", t)]
+            passt = bool(jahre and jahr) and any(abs(x - int(jahr)) <= 1 for x in jahre)
             treffer = False
             for n in namen:
-                for teil in [n] + re.split(r"\s+[-–:]\s+|:\s*", n)[:1]:
+                for i, teil in enumerate([n] + re.split(r"\s+[-–:]\s+|:\s*", n)[:1]):
                     nn = normal(teil)
-                    if len(nn) >= 3 and (" " + nn + " ") in pad:
+                    # nur der vordere Teil („Dragonheart“ statt „Dragonheart: Vengeance“): dann muss auch das Jahr dastehen,
+                    # sonst kommt der Trailer vom ersten Teil der Reihe
+                    if len(nn) >= 3 and (" " + nn + " ") in pad and (i == 0 or nn == normal(n) or passt):
                         treffer = True
-            jahre = [int(x) for x in re.findall(r"\b(19[0-9]{2}|20[0-9]{2})\b", t)]
-            if jahre and jahr and not any(abs(x - int(jahr)) <= 1 for x in jahre):
+            if jahre and jahr and not passt:
                 treffer = False
             if not treffer:
                 continue
