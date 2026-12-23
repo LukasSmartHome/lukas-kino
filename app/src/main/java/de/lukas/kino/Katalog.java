@@ -28,8 +28,15 @@ final class Katalog {
         final Map<String, JSONObject> nachId = new HashMap<>(2048);
         final Map<String, String> kategorie = new HashMap<>(2048);           // Film-ID → Kategorie
         final Map<String, String> reihe = new HashMap<>(512);                // Film-ID → Filmreihe (Jellyfin-ID der Sammlung)
-        final Map<String, Integer> quer = new HashMap<>();                   // Film-ID → Stand der Querformat-Kachel
+        final Map<String, Integer> quer = new HashMap<>();                   // Film- oder Sammlungs-ID → Stand der Querformat-Kachel
         final Set<String> querKategorien = new HashSet<>();
+        final Set<String> querEinzeln = new HashSet<>();                     // Kategorien ohne Filmreihen-Kacheln (jeder Film einzeln)
+        final Set<String> neueAnsicht = new HashSet<>();                     // Kategorien mit der neuen Filmansicht (Pilot)
+        final Map<String, float[]> bereich = new HashMap<>(2048);            // Film-ID → wo auf dem Szenenbild das Wichtige ist
+        final Map<String, String[]> passt = new HashMap<>(2048);             // Film-ID → ähnliche Filme (Anfang ihrer ID)
+        final Map<String, JSONObject> kurz = new HashMap<>(2048);            // Anfang der ID (8 Zeichen) → Film
+        final Set<String> ohneLogo = new HashSet<>();                        // Filme, deren Logo in fremder Sprache ist: Titel als Schrift
+        boolean querReihen;                                                  // Kacheln für die Filmreihen sind da
         Suche.Index<JSONObject> index;
         boolean mitKategorien;
     }
@@ -88,6 +95,17 @@ final class Katalog {
             for (int i = 0; l != null && i < l.length(); i++) leute.add(l.optString(i));
             JSONArray qk = k.optJSONArray("quer");
             for (int i = 0; qk != null && i < qk.length(); i++) s.querKategorien.add(qk.optString(i));
+            JSONArray qe = k.optJSONArray("quer_einzeln"), na = k.optJSONArray("ansicht");
+            for (int i = 0; qe != null && i < qe.length(); i++) s.querEinzeln.add(qe.optString(i));
+            for (int i = 0; na != null && i < na.length(); i++) s.neueAnsicht.add(na.optString(i));
+            JSONObject qr = k.optJSONObject("quer_reihen");
+            if (qr != null) {
+                for (java.util.Iterator<String> it = qr.keys(); it.hasNext(); ) {
+                    String i = it.next();
+                    s.quer.put(i, qr.optInt(i));
+                }
+                s.querReihen = qr.length() > 0;
+            }
             filme = k.optJSONObject("filme");
         }
         s.index = new Suche.Index<>(themen);
@@ -98,6 +116,7 @@ final class Katalog {
             schlank(o);
             s.alle.add(o);
             s.nachId.put(id, o);
+            if (id.length() > 8) s.kurz.put(id.substring(0, 8), o);
             JSONObject x = filme != null ? filme.optJSONObject(id) : null;
             String kat = "";
             int[] tn = {}, sn = {};
@@ -107,6 +126,14 @@ final class Katalog {
                 if (!kat.isEmpty()) s.kategorie.put(id, kat);
                 if (!x.optString("r").isEmpty()) s.reihe.put(id, x.optString("r"));
                 if (x.optInt("q", 0) > 0) s.quer.put(id, x.optInt("q"));
+                if (x.optInt("ol", 0) > 0) s.ohneLogo.add(id);
+                JSONArray f = x.optJSONArray("f"), a = x.optJSONArray("a");
+                if (f != null && f.length() == 3) s.bereich.put(id, new float[]{f.optInt(0) / 100f, f.optInt(1) / 100f, f.optInt(2) / 100f});
+                if (a != null && a.length() > 0) {
+                    String[] w = new String[a.length()];
+                    for (int q = 0; q < w.length; q++) w[q] = a.optString(q);
+                    s.passt.put(id, w);
+                }
                 JSONArray p = x.optJSONArray("p");
                 tn = zahlen(x.optJSONArray("t"));
                 sn = zahlen(x.optJSONArray("s"));
@@ -140,7 +167,7 @@ final class Katalog {
         JSONArray n = new JSONArray();
         for (int i = 0; i < t.length(); i++) {
             String x = t.optString(i);
-            if ("DVD".equals(x) || "Blu-ray".equals(x) || "Ripping-Station".equals(x)) n.put(x);
+            if (x.startsWith("DVD") || x.startsWith("Blu-ray") || "Ripping-Station".equals(x)) n.put(x);
         }
         try {
             o.put("Tags", n);
@@ -157,6 +184,7 @@ final class Katalog {
         if (alt == null) return;
         schlank(neu);
         s.nachId.put(id, neu);
+        if (id.length() > 8) s.kurz.put(id.substring(0, 8), neu);
         int i = s.alle.indexOf(alt);
         if (i >= 0) s.alle.set(i, neu);
         s.index.ersetzen(alt, neu);
@@ -200,5 +228,49 @@ final class Katalog {
     static boolean istQuer(String kategorie) {
         Stand s = stand;
         return s != null && s.querKategorien.contains(kategorie);
+    }
+
+    /** Querformat auch bei Sammlungen, geöffneten Filmreihen und „Gesehen“ (seit 23.12.2026, sobald der Pi die Kacheln dafür hat). */
+    static boolean querUeberall() {
+        Stand s = stand;
+        return s != null && s.querReihen;
+    }
+
+    /** Kategorie, in der jeder Film einzeln steht (sonst eine Filmreihe als eine Kachel am Ende). */
+    static boolean einzeln(String kategorie) {
+        Stand s = stand;
+        return s != null && s.querEinzeln.contains(kategorie);
+    }
+
+    /** Bekommt dieser Film die neue Filmansicht (Pilot: nur Horror)? */
+    static boolean neueAnsicht(String filmId) {
+        Stand s = stand;
+        String k = s != null ? s.kategorie.get(filmId) : null;
+        return k != null && s.neueAnsicht.contains(k);
+    }
+
+    static boolean ohneLogo(String filmId) {
+        Stand s = stand;
+        return s != null && s.ohneLogo.contains(filmId);
+    }
+
+    /** {links, rechts, Mitte} des Motivs auf dem Szenenbild (Anteil der Breite) oder null. */
+    static float[] bereich(String filmId) {
+        Stand s = stand;
+        return s != null ? s.bereich.get(filmId) : null;
+    }
+
+    /** „Passt dazu“: ähnliche Filme, die ähnlichsten zuerst. */
+    static List<JSONObject> passtDazu(String filmId) {
+        Stand s = stand;
+        List<JSONObject> l = new ArrayList<>();
+        String[] a = s != null ? s.passt.get(filmId) : null;
+        if (a != null) {
+            for (String i : a) {
+                JSONObject o = s.kurz.get(i);
+                if (o != null) l.add(o);
+            }
+        }
+        return l;
     }
 }

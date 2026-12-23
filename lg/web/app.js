@@ -839,7 +839,10 @@
   }
 
   async function katalogBauen(k, items) {
-    const s = { alle: [], nachId: {}, kategorie: {}, reihe: {}, quer: {}, querKategorien: (k && k.quer) || [], mitKategorien: false };
+    const s = { alle: [], nachId: {}, kategorie: {}, reihe: {}, quer: {}, querKategorien: (k && k.quer) || [],
+      einzeln: (k && k.quer_einzeln) || [], ansicht: (k && k.ansicht) || [], bereich: {}, passt: {}, kurz: {}, ohneLogo: {}, querReihen: false, mitKategorien: false };
+    const qr = (k && k.quer_reihen) || {};           // Kacheln der Filmreihen (Sammlungs-ID → Stand)
+    Object.keys(qr).forEach(function (i) { s.quer[i] = qr[i]; s.querReihen = true; });
     const leute = (k && k.leute) || [], filme = (k && k.filme) || {};
     s.index = new Suche.Index((k && k.themen) || []);
     let n = 0;
@@ -849,12 +852,16 @@
       const x = filme[o.Id] || {};
       s.alle.push(o);
       s.nachId[o.Id] = o;
+      s.kurz[String(o.Id).substring(0, 8)] = o;
+      if (x.f && x.f.length === 3) s.bereich[o.Id] = x.f.map(function (v) { return v / 100; });   // wo auf dem Szenenbild das Wichtige ist
+      if (x.a) s.passt[o.Id] = x.a;                                                              // „Passt dazu“
       if (x.k) {
         s.kategorie[o.Id] = x.k;
         n++;
       }
       if (x.r) s.reihe[o.Id] = x.r;
       if (x.q) s.quer[o.Id] = x.q;
+      if (x.ol) s.ohneLogo[o.Id] = true;
       s.index.dazu({ wert: o, titel: o.Name, original: o.OriginalTitle, kategorie: x.k || '', reihe: x.r && reihenInfo[x.r] ? reihenInfo[x.r].name : '',
         genres: (o.Genres || []).concat(typ(o) === 'Series' ? ['Serie'] : []), leute: (x.p || []).map(function (p) { return leute[p]; }).filter(Boolean),
         themen: x.t || [], stark: x.s || [], inhalt: o.Overview, jahr: o.ProductionYear || 0, note: note(o) });
@@ -870,6 +877,7 @@
     const s = KAT.stand, alt = s && neu ? s.nachId[neu.Id] : null;
     if (!alt) return;
     s.nachId[neu.Id] = neu;
+    s.kurz[String(neu.Id).substring(0, 8)] = neu;
     const i = s.alle.indexOf(alt);
     if (i >= 0) s.alle[i] = neu;
     s.index.ersetzen(alt, neu);
@@ -893,6 +901,24 @@
 
   function istQuerKategorie(name) { return !!(KAT.stand && KAT.stand.querKategorien.indexOf(name) >= 0); }
 
+  /** Querformat auch bei Sammlungen, geöffneten Filmreihen und „Gesehen“ (seit 23.12.2026, sobald der Pi die Kacheln dafür hat). */
+  function querUeberall() { return !!(KAT.stand && KAT.stand.querReihen); }
+
+  /** Kategorie, in der jeder Film einzeln steht (sonst eine Filmreihe als eine Kachel am Ende). */
+  function istEinzeln(name) { return !!(KAT.stand && KAT.stand.einzeln.indexOf(name) >= 0); }
+
+  /** Bekommt dieser Film die neue Filmansicht (Pilot: nur Horror)? */
+  function neueAnsichtFuer(e) {
+    const s = KAT.stand, k = s && e ? s.kategorie[e.Id] : null;
+    return !!(k && s.ansicht.indexOf(k) >= 0 && typ(e) === 'Movie' && hintergrundTag(e));
+  }
+
+  /** „Passt dazu“: ähnliche Filme, die ähnlichsten zuerst, ohne schon Gesehenes. */
+  function passtDazu(id) {
+    const s = KAT.stand;
+    return ((s && s.passt[id]) || []).map(function (i) { return s.kurz[i]; }).filter(function (o) { return o && !istGesehen(o); });
+  }
+
   /** Fertige Querformat-Kachel (Szenenbild mit Logo) oder null. */
   function querKachelUrl(e) {
     const v = KAT.stand && e ? KAT.stand.quer[e.Id] : null;
@@ -907,6 +933,13 @@
 
   /** Auflösung der Datei, wie man sie kennt. Zählt die Breite, weil Kinoformate oben und unten beschnitten sind
    *  (1920x800 ist 1080p). null = unbekannt. Wunsch Lukas 23.12.2026: steht bei jedem Film dabei. */
+  /** Schild „DVD“ oder „Blu-ray“ (Tags von kino_pflege.py qualitaet; „… 720p“ = 720p mit wenig bzw. genug Bilddaten, 23.12.2026). */
+  function qualitaetVon(e) {
+    const t = (e && e.Tags) || [];
+    if (t.indexOf('DVD') >= 0 || t.indexOf('DVD 720p') >= 0) return 'DVD';
+    return t.indexOf('Blu-ray') >= 0 || t.indexOf('Blu-ray 720p') >= 0 ? 'Blu-ray' : '';
+  }
+
   function aufloesung(e) {
     const b = Number(e && e.Width) || 0, h = Number(e && e.Height) || 0;
     if (b <= 0 || h <= 0) return null;
@@ -1840,6 +1873,7 @@
     neu.ohneFilter = true;
     neu.raster = true;   // Poster-Wand wie bei den Kategorien (seit 16.11.2026)
     neu.poster = true;
+    neu.quer = querUeberall();
     seiteZeigen(neu);
     const ids = ges.ids.slice();
     (async function () {
@@ -2419,6 +2453,9 @@
   let detailKnopf = 0, detailEintrag = null, detailZurueck = A.LISTE;
   let detailKnoepfe = [];        // [{art, text}] – Abspielen/Fortsetzen, Von vorne, Trailer, Merken
   let detailTrailer = null;      // {id, yt, titel} zum Film in der Detailansicht
+  // Neue Filmansicht (Pilot bei Horror, 23.12.2026): Bild mit eigenem Platz, unten „Passt dazu“
+  let detailNeu = false, detailVoll = null, detailDazu = [], detailUnten = false, detailDazuFokus = 0;
+  let detailStapel = [];         // [{film, platz}] – Filme, von denen aus „Passt dazu“ geöffnet wurde
 
   let leiste = false, leistePos = 0, leisteMaus = false;
 
@@ -2455,7 +2492,7 @@
       + '<div class="ebene" id="szfilm"></div>'
       + '<div class="ebene" id="verlauf"></div>'
       + '<div class="ebene" id="fx"></div>'
-      + '<div class="ebene" id="liste"><div id="reihen"></div><div id="info"></div></div>'
+      + '<div class="ebene" id="liste"><div id="reihen"></div><div id="info"></div><div class="ebene aus" id="fs"></div></div>'
       + '<div class="ebene aus" id="wand"><div class="w-kopf"><div class="w-name"></div><div class="w-info"></div>'
       + '  <div class="w-rechts"></div></div><div class="w-fenster"><div class="w-gitter"></div><div class="w-leer"></div></div></div>'
       + '<div class="ebene aus" id="suche">'
@@ -2500,6 +2537,7 @@
     el.liste = q('#liste');
     el.reihen = q('#reihen');
     el.info = q('#info');
+    el.fs = q('#fs');
     el.suche = q('#suche');
     el.sText = q('#suche .feld .text');
     el.tastatur = q('#suche .tastatur');
@@ -2970,6 +3008,16 @@
   }
 
   function hintergrundLaden() {
+    if (ansicht === A.DETAIL && detailNeu && detailEintrag) {
+      const f = detailEintrag;
+      seiteBild(f, function (b) {
+        if (ansicht !== A.DETAIL || detailEintrag !== f) return;
+        if (b) hintergrundSetzen(null, 'seite:' + f.Id, null, b.leinwand);
+        else hintergrundSetzen(hintergrundUrl(f), null);
+        zeichnen();
+      });
+      return;
+    }
     // In der Foto-Wand bleibt der Hintergrund ruhig: Titelbild des Ordners (Startseite: dunkel)
     const wand = seite.raster && ansicht === A.LISTE;
     const e = wand ? seite.kopf : heldEintrag();
@@ -3185,7 +3233,7 @@
   }
 
   function logoUrlFuer(e) {
-    if (!e) return null;
+    if (!e || (KAT.stand && KAT.stand.ohneLogo[e.Id])) return null;   // Logo nur in fremder Sprache: Titel als Schrift
     const lt = tag(e, 'Logo');
     if (lt) return logoBild(e.Id, lt);
     if (e.ParentLogoItemId && e.ParentLogoImageTag) return logoBild(e.ParentLogoItemId, e.ParentLogoImageTag);
@@ -3291,7 +3339,8 @@
 
   let bgOben = 0, bgSchluessel = null, bgAufraeumen = 0;
 
-  function hintergrundSetzen(url, farbe, genre) {
+  /** leinwand = fertig gemaltes Bild der neuen Filmansicht (seiteBild); die dunklen Verläufe stecken dann schon darin. */
+  function hintergrundSetzen(url, farbe, genre, leinwand) {
     const key = url || farbe;
     if (key === bgSchluessel) return;
     bgSchluessel = key;
@@ -3304,7 +3353,10 @@
       neu.classList.remove('an');
       neu.style.zIndex = '2';
       alt.style.zIndex = '1';
-      neu.style.backgroundImage = url ? (url.indexOf('&blur=') >= 0 ? 'linear-gradient(rgba(5,6,8,.45),rgba(5,6,8,.45)),' : '')
+      while (neu.firstChild) neu.removeChild(neu.firstChild);
+      if (leinwand) neu.appendChild(leinwand);
+      el.verlauf.classList.toggle('seite', !!leinwand);
+      neu.style.backgroundImage = leinwand ? 'none' : url ? (url.indexOf('&blur=') >= 0 ? 'linear-gradient(rgba(5,6,8,.45),rgba(5,6,8,.45)),' : '')
         + 'url("' + url + '")' : farbVerlauf(farbe);
       sofortEnde(neu);
       neu.classList.add('an');
@@ -3314,6 +3366,7 @@
         sofort(alt);
         alt.classList.remove('an');
         alt.style.backgroundImage = 'none';
+        while (alt.firstChild) alt.removeChild(alt.firstChild);
         sofortEnde(alt);
       }, 520);
     };
@@ -3415,6 +3468,7 @@
       if (seite.raster) el.reihen.style.opacity = '0';   // Detail aus der Wand heraus: dahinter gibt es keine Reihen
       else reihenZeichnen();
       infoPlanen();
+      seiteZeichnen();
     }
     if (suche) sucheZeichnen();
     if (mitte) mitteZeichnen();
@@ -3782,10 +3836,11 @@
       meta.appendChild(sp);
     }
     const tags = (e.Tags || []).map(function (t) { return String(t).toUpperCase(); });
-    if (tags.indexOf('DVD') >= 0 || tags.indexOf('BLU-RAY') >= 0) {
+    const qual = qualitaetVon(e);
+    if (qual) {
       // Qualität als kleine Kachel: rot „DVD“ (Tag „DVD“, nach „ [DVD]“ im Dateinamen), blau „Blu-ray“
       // (Tag „Blu-ray“: ab Full HD, keine Kino-Mitschnitte – seit 21.11.2026), beide von kino_pflege.py qualitaet
-      const dvd = tags.indexOf('DVD') >= 0;
+      const dvd = qual === 'DVD';
       const sp = document.createElement('span');
       sp.className = dvd ? 'dvd' : 'dvd bluray';
       // selbst gerippt (Tag „Ripping-Station“, seit 22.11.2026): „Blu-ray · Ripping-Station“ bzw. „DVD · Ripping-Station“
@@ -3889,8 +3944,8 @@
   }
 
   function knoepfeAktualisieren() {
-    const k = el.info.querySelector('.i-knoepfe');
     const detail = ansicht === A.DETAIL;
+    const k = (detail && detailNeu ? el.fs : el.info).querySelector('.i-knoepfe');
     detailKnoepfe = detail ? knoepfeFuer(detailEintrag) : [];
     if (!k) return;
     if (!detail) return; // außerhalb der Detailansicht unsichtbar, Inhalt bleibt
@@ -3915,7 +3970,314 @@
       });
     }
     detailKnopf = Math.max(0, Math.min(detailKnopf, detailKnoepfe.length - 1));
-    for (let i = 0; i < k.children.length; i++) k.children[i].classList.toggle('fokus', i === detailKnopf);
+    for (let i = 0; i < k.children.length; i++) k.children[i].classList.toggle('fokus', i === detailKnopf && !(detailNeu && detailUnten));
+  }
+
+  // ------------------------------------------------------------------ Neue Filmansicht (Pilot bei Horror, 23.12.2026)
+  // Das Szenenbild steht nicht mehr hinter der Schrift, sondern hat rechts seinen eigenen Platz und läuft links und unten weich
+  // aus. Es wird je Film so geschoben, dass das Wichtige (Gesicht, Monster – Bereich aus katalog.json) neben dem Text frei steht.
+  // Der ganze Bildschirm nimmt dahinter die Farben des Films an. Einmal auf eine Leinwand gemalt, danach kostet es nichts mehr.
+  // Gleich gebaut wie Filmseite.java und filmSeite() am TCL.
+
+  const seiten = {};
+  let seitenFolge = [];
+
+  function seiteBild(e, fertig) {
+    if (seiten[e.Id]) {
+      fertig(seiten[e.Id]);
+      return;
+    }
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = function () {
+      let b = null;
+      try {
+        b = seiteMalen(img, KAT.stand && KAT.stand.bereich[e.Id]);
+        seiten[e.Id] = b;
+        seitenFolge = seitenFolge.filter(function (i) { return i !== e.Id; }).concat(e.Id);
+        while (seitenFolge.length > (LEICHT ? 2 : 3)) delete seiten[seitenFolge.shift()];
+      } catch (x) { b = null; }
+      fertig(b);
+    };
+    img.onerror = function () { fertig(null); };
+    img.src = hintergrundUrl(e) + '&seite=1';   // eigene Adresse: dasselbe Bild liegt sonst ohne CORS-Freigabe im Zwischenspeicher
+  }
+
+  function leinwand(b, h) {
+    const c = document.createElement('canvas');
+    c.width = b;
+    c.height = h;
+    return c;
+  }
+
+  /** Wo das Bild liegt: {x, w, h, aus}. bereich = [links, rechts, Mitte] des Motivs als Anteil der Bildbreite. */
+  function seiteLage(bereich) {
+    let l = 0.3, r = 0.8, m = 0.55;
+    if (bereich && bereich[1] > bereich[0]) {
+      l = bereich[0];
+      r = bereich[1];
+      m = bereich[2];
+    }
+    const w = Math.min(1520, Math.max(1160, 1085 / Math.max(0.05, r - l)));
+    return { x: Math.min(930, Math.max(1345 - m * w, 830 - l * w, 1920 - w)), w: w, h: w * 9 / 16, aus: Math.min(470, Math.max(230, l * w * 1.35)) };
+  }
+
+  function seiteMalen(img, bereich) {
+    const g = seiteLage(bereich), ziel = leinwand(1920, 1080), c = ziel.getContext('2d');
+    c.fillStyle = '#050608';
+    c.fillRect(0, 0, 1920, 1080);
+    c.imageSmoothingQuality = 'high';
+    // 1. Farben des Films über den ganzen Bildschirm: winzig klein, mehrfach verwischt, wieder groß
+    const mitte = leinwand(320, 180), mc = mitte.getContext('2d'), klein = leinwand(64, 36), kc = klein.getContext('2d');
+    kc.drawImage(img, 0, 0, 64, 36);
+    seiteWeich(kc, 64, 36, 3, 3, 1, 1);
+    mc.drawImage(klein, 0, 0, 320, 180);
+    seiteWeich(mc, 320, 180, 7, 2, 1.3, 0.56);
+    c.drawImage(mitte, -160, -90, 2240, 1260);
+    c.fillStyle = 'rgba(5,6,8,.36)';
+    c.fillRect(0, 0, 1920, 1080);
+    // 2. das Szenenbild rechts, links und unten weich auslaufend
+    const b = leinwand(1920 - Math.floor(g.x), Math.ceil(g.h)), d = b.getContext('2d'), dx = g.x - Math.floor(g.x);
+    const iw = img.naturalWidth, ih = img.naturalHeight, sk = Math.max(g.w / iw, g.h / ih);
+    d.imageSmoothingQuality = 'high';
+    d.save();
+    d.beginPath();
+    d.rect(dx, 0, g.w, g.h);
+    d.clip();
+    d.drawImage(img, dx + (g.w - iw * sk) / 2, (g.h - ih * sk) / 2, iw * sk, ih * sk);
+    d.restore();
+    const verlauf = function (x0, y0, x1, y1, l) {
+      const v = d.createLinearGradient(x0, y0, x1, y1);
+      l.forEach(function (q) { v.addColorStop(q[0], 'rgba(0,0,0,' + q[1] + ')'); });
+      d.fillStyle = v;
+      d.fillRect(0, 0, b.width, b.height);
+    };
+    d.globalCompositeOperation = 'destination-in';
+    verlauf(dx, 0, dx + g.aus, 0, [[0, 0], [0.25, 0.16], [0.6, 0.6], [1, 1]]);
+    verlauf(0, g.h - 250, 0, g.h, [[0, 1], [0.4, 0.72], [0.76, 0.22], [1, 0]]);
+    c.drawImage(b, Math.floor(g.x), 0);
+    // 3. links und unten etwas dunkler, damit Text und „Passt dazu“ gut lesbar sind
+    let v = c.createLinearGradient(0, 0, 1000, 0);
+    v.addColorStop(0, 'rgba(5,6,8,.52)');
+    v.addColorStop(0.6, 'rgba(5,6,8,.4)');
+    v.addColorStop(1, 'rgba(5,6,8,0)');
+    c.fillStyle = v;
+    c.fillRect(0, 0, 1000, 1080);
+    v = c.createLinearGradient(0, 1080, 0, 660);
+    v.addColorStop(0, 'rgba(5,6,8,.74)');
+    v.addColorStop(0.55, 'rgba(5,6,8,.42)');
+    v.addColorStop(1, 'rgba(5,6,8,0)');
+    c.fillStyle = v;
+    c.fillRect(0, 660, 1920, 420);
+    // 4. ein Hauch Korn gegen Streifen in den dunklen Verläufen
+    const korn = leinwand(128, 128), kk = korn.getContext('2d'), kd = kk.createImageData(128, 128);
+    for (let i = 0; i < kd.data.length; i += 4) {
+      const hell = Math.random() < 0.5;
+      kd.data[i] = kd.data[i + 1] = kd.data[i + 2] = hell ? 255 : 0;
+      kd.data[i + 3] = hell ? 5 : 7;
+    }
+    kk.putImageData(kd, 0, 0);
+    c.fillStyle = c.createPattern(korn, 'repeat');
+    c.fillRect(0, 0, 1920, 1080);
+    ziel.className = 'seite-bild';
+    return { leinwand: ziel, farbe: seiteAkzent(img) };
+  }
+
+  /** Weichzeichnen (Mittelwert über r Pixel, mehrere Durchgänge) und dabei Sättigung und Helligkeit ändern. */
+  function seiteWeich(k, w, h, r, mal, satt, hell) {
+    const bild = k.getImageData(0, 0, w, h), n = 2 * r + 1;
+    let a = new Float32Array(w * h * 3), z = new Float32Array(w * h * 3);
+    for (let i = 0, j = 0; i < bild.data.length; i += 4) {
+      a[j++] = bild.data[i];
+      a[j++] = bild.data[i + 1];
+      a[j++] = bild.data[i + 2];
+    }
+    const zeilen = function (b, h2) {          // zeilenweise mitteln und dabei drehen: zweimal angewandt stimmt es wieder
+      for (let f = 0; f < 3; f++) {
+        for (let y = 0; y < h2; y++) {
+          let s = 0;
+          for (let i = -r; i <= r; i++) s += a[(y * b + Math.max(0, Math.min(b - 1, i))) * 3 + f];
+          for (let x = 0; x < b; x++) {
+            z[(x * h2 + y) * 3 + f] = s / n;
+            s += a[(y * b + Math.min(b - 1, x + r + 1)) * 3 + f] - a[(y * b + Math.max(0, x - r)) * 3 + f];
+          }
+        }
+      }
+      const t = a;
+      a = z;
+      z = t;
+    };
+    for (let i = 0; i < mal; i++) {
+      zeilen(w, h);
+      zeilen(h, w);
+    }
+    for (let i = 0, j = 0; i < bild.data.length; i += 4, j += 3) {
+      const g = 0.213 * a[j] + 0.715 * a[j + 1] + 0.072 * a[j + 2];
+      for (let f = 0; f < 3; f++) bild.data[i + f] = Math.max(0, Math.min(255, (g + (a[j + f] - g) * satt) * hell));
+      bild.data[i + 3] = 255;
+    }
+    k.putImageData(bild, 0, 0);
+  }
+
+  /** Heller Farbton passend zum Film (für den Spruch): die häufigste kräftige Farbe des Bildes. */
+  function seiteAkzent(img) {
+    const k = leinwand(96, 54), c = k.getContext('2d'), topf = new Float32Array(36);
+    c.drawImage(img, 0, 0, 96, 54);
+    const d = c.getImageData(0, 0, 96, 54).data;
+    let summe = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, u = mx - mn;
+      const s = u === 0 ? 0 : u / (1 - Math.abs(2 * l - 1) + 1e-4);
+      if (mx <= 0.18 || s <= 0.25) continue;
+      let t = mx === r ? (g - b) / u : mx === g ? 2 + (b - r) / u : 4 + (r - g) / u;
+      if (t < 0) t += 6;
+      topf[Math.floor(t * 6) % 36] += s * mx;
+      summe += s * mx;
+    }
+    if (summe < 18) return '#E9E4DC';
+    let best = 0, wert = -1;
+    for (let i = 0; i < 36; i++) {
+      const v = topf[i] + (topf[(i + 35) % 36] + topf[(i + 1) % 36]) / 2;
+      if (v > wert) {
+        wert = v;
+        best = i;
+      }
+    }
+    return 'hsl(' + (best * 10 + 5) + ',86%,74%)';
+  }
+
+  let textMass = null;
+  function textBreite(t, schrift) {
+    if (!textMass) textMass = leinwand(8, 8).getContext('2d');
+    textMass.font = schrift;
+    return textMass.measureText(t).width;
+  }
+
+  function leuteVon(e, art, hoechstens) {
+    return ((e && e.People) || []).filter(function (p) { return p && p.Type === art && p.Name; }).slice(0, hoechstens).map(function (p) { return p.Name; }).join(', ');
+  }
+
+  /** Text links, immer in denselben Zeilen: Logo, Angaben, Spruch, Handlung, Leute, Knöpfe, darunter „Passt dazu“. */
+  function seiteZeichnen() {
+    const an = ansicht === A.DETAIL && detailNeu && !!detailEintrag, f = el.fs;
+    el.info.classList.toggle('weg', an);
+    if (f.classList.contains('aus') === an) f.classList.toggle('aus', !an);
+    if (!an) {
+      f._zu = '';
+      return;
+    }
+    const e = detailEintrag, voll = detailVoll || e, bild = seiten[e.Id], zu = e.Id + '|' + (detailVoll ? 1 : 0) + '|' + position(e) + '|' + (bild ? 1 : 0)
+      + '|' + JSON.stringify(familieFuer(e) || 0);
+    if (f._zu !== zu) {
+      const wechsel = String(f._zu || '').split('|')[0] !== e.Id;
+      f._zu = zu;
+      if (wechsel) {
+        f.innerHTML = '<div class="fs-links"><div class="fs-kopf"></div><div class="fs-text"></div><div class="i-knoepfe"></div></div><div class="fs-dazu"></div>';
+        f.classList.remove('kommt');
+        void f.offsetWidth;
+        f.classList.add('kommt');
+        seiteKopf(f.querySelector('.fs-kopf'), e);
+        const dz = f.querySelector('.fs-dazu');
+        if (detailDazu.length) dz.appendChild(div('fs-titel2', 'Passt dazu'));
+        detailDazu.forEach(function (o, i) {
+          const k = querKarte(o);
+          k.classList.add('wp');
+          k.style.left = LINKS + i * (QUER_RASTER.kw + QUER_RASTER.luecke) + 'px';
+          k._dazu = i;
+          dz.appendChild(k);
+        });
+      }
+      seiteText(f.querySelector('.fs-text'), e, voll, bild ? bild.farbe : '#E9E4DC');
+    }
+    knoepfeAktualisieren();
+    const karten = f.querySelectorAll('.fs-dazu .karte');
+    for (let i = 0; i < karten.length; i++) karten[i].classList.toggle('fokus', detailUnten && i === detailDazuFokus);
+    f.classList.toggle('unten', detailUnten);
+  }
+
+  function seiteKopf(k, e) {
+    const lurl = logoUrlFuer(e);
+    const name = function () {
+      const d = div('fs-name'), sp = document.createElement('span');
+      sp.textContent = e.Name || '';
+      d.appendChild(sp);
+      return d;
+    };
+    if (lurl) {
+      const img = document.createElement('img');
+      img.crossOrigin = 'anonymous';
+      img.alt = '';
+      img.className = 'fs-logo';
+      img.onload = function () {
+        // gleiche Fläche statt gleicher Breite: hohe Logos (The Hunt) und breite (Send Help) wirken so gleich groß
+        const lw = img.naturalWidth, lh = img.naturalHeight;
+        let sk = Math.min(600 / lw, 178 / lh);
+        if (lw / lh < 3) sk = Math.min(sk, Math.sqrt(66000 / (lw * lh)));
+        img.style.width = Math.round(lw * sk) + 'px';
+        img.style.height = Math.round(lh * sk) + 'px';
+        logoPruefen(img, lurl);
+        img.classList.add('da');
+      };
+      img.onerror = function () { if (img.parentNode) img.parentNode.replaceChild(name(), img); };
+      img.src = lurl;
+      k.appendChild(img);
+    } else k.appendChild(name());
+    const z = div('fs-fakt'), dazu = function (klasse, text) {
+      const sp = document.createElement('span');
+      if (klasse) sp.className = klasse;
+      sp.textContent = text;
+      z.appendChild(sp);
+    };
+    const d = dauer(e.RunTimeTicks), qual = qualitaetVon(e);
+    if (e.ProductionYear > 0) dazu('', String(e.ProductionYear));
+    if (e.ProductionYear > 0 && d) dazu('punkt', '');
+    if (d) dazu('', d);
+    const fs = fsk(e.OfficialRating), au = aufloesung(e);
+    if (fs) dazu('sch rand', fs);
+    if (qual) dazu(qual === 'DVD' ? 'sch dvd' : 'sch bluray', qual + ((e.Tags || []).indexOf('Ripping-Station') >= 0 ? ' · Ripping-Station' : ''));
+    if (au) dazu('sch', au);
+    if (note(e) > 0) dazu('stern', '★ ' + note(e).toFixed(1).replace('.', ','));
+    k.appendChild(z);
+  }
+
+  function seiteText(k, e, voll, farbe) {
+    k.innerHTML = '';
+    // eine Zeile: Noten der Familie, sonst der Spruch zum Film (nur wenn er ganz hineinpasst)
+    const fam = familienZeile(e, true);
+    let hoch = true;
+    if (fam) {
+      fam.classList.add('fs-fam');
+      k.appendChild(fam);
+      hoch = false;
+    } else {
+      const sp = String((voll.Taglines || [])[0] || '').replace(/\s*\.\.\.$/, '…').replace(/\.\.\./g, '…').trim();
+      let g = 31;
+      while (sp && g > 26 && textBreite(sp, '700 ' + g + 'px "Inter Tight"') > 690) g--;
+      if (sp && textBreite(sp, '700 ' + g + 'px "Inter Tight"') <= 690) {
+        const d = div('fs-spruch', sp);
+        d.style.fontSize = g + 'px';
+        d.style.color = farbe;
+        k.appendChild(d);
+        hoch = false;
+      }
+    }
+    if (e.Overview) k.appendChild(div('fs-inhalt' + (hoch ? ' hoch' : ''), e.Overview));
+    const zeile = function (was, namen, oben) {
+      const d = div('fs-leute', was), b = document.createElement('b');
+      b.textContent = namen;
+      d.appendChild(b);
+      d.style.top = oben + 'px';
+      k.appendChild(d);
+    };
+    const mit = leuteVon(voll, 'Actor', 3), regie = leuteVon(voll, 'Director', 2), pos = position(e), ges = e.RunTimeTicks || 0;
+    if (mit) zeile('Mit ', mit, 606);
+    if (pos > 0 && ges > pos && !gesehen(e)) {
+      const r = div('fs-rest');
+      r.innerHTML = '<div class="bar"><i></i></div><span></span>';
+      r.querySelector('i').style.width = (fortschritt(e) * 100) + '%';
+      r.querySelector('span').textContent = 'noch ' + dauer(ges - pos);
+      k.appendChild(r);
+    } else if (regie) zeile('Regie ', regie, 639);
   }
 
   function knopfAusfuehren(x) {
@@ -4266,21 +4628,38 @@
     else if (t === 'Photo') fotoOeffnen(e);
     else if (t === 'Video') abspielen(e, true);
     else {
-      detailEintrag = e;
+      detailStapel = [];
       detailZurueck = von;
-      ansicht = A.DETAIL;
-      detailKnopf = 0;
-      detailTrailer = null;
-      fokusGeaendert();
-      if (t === 'Movie') {
-        trailerSuchen(e).then(function (tr) {
-          if (tr && detailEintrag && detailEintrag.Id === e.Id) {
-            detailTrailer = { id: e.Id, yt: tr.yt, titel: tr.titel };
-            zeichnen();
-          }
-        }, function () {});
-      }
+      filmZeigen(e);
     }
+  }
+
+  /** Detailansicht eines Films (oder einer Folge) zeigen; auch für einen Film aus „Passt dazu“. */
+  function filmZeigen(e) {
+    detailEintrag = e;
+    ansicht = A.DETAIL;
+    detailKnopf = 0;
+    detailTrailer = null;
+    detailNeu = neueAnsichtFuer(e);
+    detailVoll = null;
+    detailUnten = false;
+    detailDazuFokus = 0;
+    detailDazu = detailNeu ? passtDazu(e.Id).slice(0, QUER_RASTER.spalten) : [];
+    if (detailNeu) {
+      jf.film(e.Id).then(function (voll) {
+        if (!voll || !detailEintrag || detailEintrag.Id !== e.Id) return;
+        detailVoll = voll;
+        zeichnen();
+      }, function () { /* dann eben ohne Spruch und Schauspieler */ });
+    }
+    fokusGeaendert();
+    if (typ(e) !== 'Movie') return;
+    trailerSuchen(e).then(function (tr) {
+      if (tr && detailEintrag && detailEintrag.Id === e.Id) {
+        detailTrailer = { id: e.Id, yt: tr.yt, titel: tr.titel };
+        zeichnen();
+      }
+    }, function () {});
   }
 
   function seiteZeigen(s) {
@@ -4340,7 +4719,7 @@
     neu.kopf = k;
     neu.raster = true;
     neu.poster = true;
-    neu.quer = !istReihe && istQuerKategorie(k.Name);
+    neu.quer = istReihe ? querUeberall() : istQuerKategorie(k.Name);
     // Seit 23.12.2026 steht der Inhalt schon im Speicher (Katalog): die Wand ist sofort da, ohne Platzhalter
     const da = istReihe ? katalogZu(reiheInfo(k) && reiheInfo(k).filme) : katalogKategorie(k.Name);
     if (da) {
@@ -4377,7 +4756,7 @@
         return (a < 0 ? 9999 : a) - (b < 0 ? 9999 : b) || datumVon(x).localeCompare(datumVon(y));
       });
     } else {
-      const zahl = {}, drin = {}, rest = [], m = neu.quer ? {} : zuReihe;   // Querformat: jeder Film einzeln
+      const zahl = {}, drin = {}, rest = [], m = istEinzeln(k.Name) ? {} : zuReihe;   // Horror: jeder Film einzeln
       filme.forEach(function (o) {
         const fr = m[o.Id];
         if (fr) zahl[fr.Id] = (zahl[fr.Id] || 0) + 1;
@@ -4408,6 +4787,7 @@
   function sammlungenOeffnen(k) {
     const neu = neueSeite('Sammlungen');
     neu.kopf = k;
+    neu.quer = querUeberall();
     const l = filmreihen.slice().sort(function (x, y) { return reihenName(x).toLowerCase() < reihenName(y).toLowerCase() ? -1 : 1; });
     posterWandFuellen(neu, l);
     neu.kopfInfo = l.length === 1 ? '1 Filmreihe' : l.length + ' Filmreihen';
@@ -4589,7 +4969,18 @@
   function querKarte(e) {
     const c = div('karte wq'), fertig = querKachelUrl(e), h = hintergrundTag(e);
     const url = fertig || (h ? SERVER + '/Items/' + e.Id + '/Images/Backdrop/0?fillWidth=668&quality=88' + mitTag(h) : null);
-    const mitName = function () { c.appendChild(div('wq-name', e.Name || '')); };
+    const reihe = typ(e) === 'BoxSet', teile = reihe ? e.ChildCount || 0 : 0;
+    let ziel = c;
+    if (reihe) {
+      // Filmreihe: dahinter schauen zwei weitere Karten heraus, oben links steht, wie viele Filme es sind
+      c.classList.add('wq-reihe');
+      c.appendChild(div('k-stapel wq-s2'));
+      c.appendChild(div('k-stapel wq-s1'));
+      ziel = div('wq-bild');
+      c.appendChild(ziel);
+      if (teile) ziel.appendChild(div('wq-zahl', teile === 1 ? '1 Film' : teile + ' Filme'));
+    }
+    const mitName = function () { ziel.appendChild(div('wq-name', (reihe ? reihenName(e) : e.Name) || '')); };
     if (url) {
       const img = document.createElement('img');
       img.alt = '';
@@ -4599,7 +4990,7 @@
         if (fertig) mitName();
       };
       img.src = url;
-      c.appendChild(img);
+      ziel.insertBefore(img, ziel.firstChild);
     }
     if (!fertig) mitName();
     const f = fortschritt(e);
@@ -5800,6 +6191,34 @@
 
   function detailTaste(k) {
     const f = detailEintrag;
+    if (k === TASTE.ZURUECK && detailStapel.length) {
+      // aus einem Film von „Passt dazu“ zurück zum vorherigen Film, der Fokus steht wieder auf derselben Kachel
+      const v = detailStapel.pop();
+      filmZeigen(v.film);
+      detailDazuFokus = Math.max(0, Math.min(v.platz, detailDazu.length - 1));
+      detailUnten = detailDazu.length > 0;
+      zeichnen();
+      return;
+    }
+    if (detailNeu && k === TASTE.RUNTER) {
+      if (detailDazu.length) detailUnten = true;
+      zeichnen();
+      return;
+    }
+    if (detailNeu && k === TASTE.HOCH) {
+      detailUnten = false;
+      zeichnen();
+      return;
+    }
+    if (detailNeu && detailUnten && (k === TASTE.LINKS || k === TASTE.RECHTS)) {
+      detailDazuFokus = Math.max(0, Math.min(detailDazu.length - 1, detailDazuFokus + (k === TASTE.RECHTS ? 1 : -1)));
+      zeichnen();
+      return;
+    }
+    if (detailNeu && detailUnten && k === TASTE.OK) {
+      dazuOeffnen(detailDazuFokus);
+      return;
+    }
     if (k === TASTE.ZURUECK) {
       ansicht = detailZurueck;
       detailEintrag = null;
@@ -5818,6 +6237,13 @@
       return;
     }
     zeichnen();
+  }
+
+  /** Film aus „Passt dazu“ öffnen; Zurück führt wieder hierher. */
+  function dazuOeffnen(i) {
+    if (!detailDazu[i]) return;
+    detailStapel.push({ film: detailEintrag, platz: i });
+    filmZeigen(detailDazu[i]);
   }
 
   function sucheTaste(k) {
@@ -6012,7 +6438,7 @@
     letzterKlick = Date.now();
     window.focus();
     let t = ev.target;
-    while (t && t !== document.body && !(t._reihe || t._treffer != null || t._taste || t._vorschlag != null || t._leiste != null || t._knopf != null)) {
+    while (t && t !== document.body && !(t._reihe || t._treffer != null || t._taste || t._vorschlag != null || t._leiste != null || t._knopf != null || t._dazu != null)) {
       t = t.parentNode;
     }
     if (T.offen) {
@@ -6048,6 +6474,10 @@
     if (t._knopf != null && ansicht === A.DETAIL) {
       detailKnopf = t._knopf;
       knopfAusfuehren(detailKnoepfe[detailKnopf]);
+      return;
+    }
+    if (t._dazu != null && ansicht === A.DETAIL) {
+      dazuOeffnen(t._dazu);
       return;
     }
     if (t._vorschlag != null && ansicht === A.SUCHE) {

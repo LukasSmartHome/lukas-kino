@@ -251,6 +251,15 @@ public class FilmeActivity extends Activity {
     private int detailKnopf;
     private JSONObject detailEintrag;
     private Ansicht detailZurueck = Ansicht.LISTE;
+
+    // Neue Filmansicht (Pilot bei Horror, 23.12.2026): Bild mit eigenem Platz (Filmseite), unten „Passt dazu“
+    private boolean detailNeu;                       // dieser Film bekommt sie
+    private JSONObject detailVoll;                   // derselbe Film mit Spruch, Schauspielern und Regie (kommt kurz nach dem Öffnen)
+    private List<JSONObject> detailDazu = new ArrayList<>();
+    private boolean detailUnten;                     // Fokus steht in „Passt dazu“ statt auf den Knöpfen
+    private int detailDazuFokus;
+    private final java.util.ArrayDeque<Object[]> detailStapel = new java.util.ArrayDeque<>();   // {Film, Platz in „Passt dazu“}
+    private final java.util.LinkedHashMap<String, Object[]> seiten = new java.util.LinkedHashMap<>();   // Film-ID → {Bitmap, Akzentfarbe}, höchstens 3
     private boolean ausPlayer;
 
     // Seitenleiste
@@ -1194,6 +1203,7 @@ public class FilmeActivity extends Activity {
         neu.ohneFilter = true;
         neu.raster = true;   // Poster-Wand wie bei den Kategorien (seit 16.11.2026)
         neu.poster = true;
+        neu.quer = Katalog.querUeberall();
         neueSeite(neu);
         netz.execute(() -> {
             Map<String, JSONObject> gefunden = new HashMap<>();
@@ -1835,6 +1845,10 @@ public class FilmeActivity extends Activity {
             setzeHintergrund(null, f != null ? f : 0xFF444444);
             return;
         }
+        if (ansicht == Ansicht.DETAIL && detailNeu) {
+            seiteLaden(e);
+            return;
+        }
         final String url = genre != null ? Jellyfin.genreHintergrund(e.optString("Id"), Jellyfin.hintergrundTag(e)) : hintergrundUrl(e);
         if (url == null) {
             setzeHintergrund(null, 0xFF1D2027);
@@ -1878,6 +1892,42 @@ public class FilmeActivity extends Activity {
             });
         });
     };
+
+    /** Hintergrund der neuen Filmansicht: Szenenbild laden, im Hintergrund zusammensetzen (Filmseite), dann überblenden. */
+    private void seiteLaden(final JSONObject e) {
+        final String id = e.optString("Id"), url = hintergrundUrl(e);
+        Object[] da = seiten.get(id);
+        if (da != null) {
+            bildUrl = url;
+            setzeHintergrund((Bitmap) da[0], 0);
+            return;
+        }
+        if (url == null) return;
+        bildUrl = url;
+        final float[] bereich = Katalog.bereich(id);
+        bilder.laden(url, (u, bm) -> {
+            if (!u.equals(bildUrl) || bm == null || rechnen.isShutdown()) return;
+            rechnen.execute(() -> {
+                Bitmap b = null;
+                int farbe = 0xFFE9E4DC;
+                try {
+                    b = Filmseite.bauen(bm, bereich);
+                    farbe = Filmseite.akzent(bm);
+                } catch (Throwable x) {
+                    // zu wenig Speicher: dann bleibt das Bild wie in der alten Ansicht dahinter
+                }
+                final Object[] neu = b != null ? new Object[]{b, farbe} : null;
+                h.post(() -> {
+                    if (neu != null) {
+                        seiten.put(id, neu);
+                        while (seiten.size() > 3) seiten.remove(seiten.keySet().iterator().next());
+                    }
+                    if (!u.equals(bildUrl)) return;
+                    setzeHintergrund(neu != null ? (Bitmap) neu[0] : bm, 0);
+                });
+            });
+        });
+    }
 
     /** Hintergrund und Logo der beiden Nachbarn schon einmal auf das Gerät holen – beim Weiterblättern sind sie dann sofort da. */
     private void nachbarnVorab() {
@@ -1943,7 +1993,7 @@ public class FilmeActivity extends Activity {
     }
 
     private String logoUrlFuer(JSONObject e) {
-        if (e == null) return null;
+        if (e == null || Katalog.ohneLogo(e.optString("Id"))) return null;
         String lt = Jellyfin.tag(e, "Logo");
         if (lt != null) return Jellyfin.logo(e.optString("Id"), lt);
         String pid = e.optString("ParentLogoItemId", null), ptag = e.optString("ParentLogoImageTag", null);
@@ -2388,33 +2438,80 @@ public class FilmeActivity extends Activity {
                 abspielen(e, true);
                 break;
             default:
-                detailEintrag = e;
+                detailStapel.clear();
                 detailZurueck = von;
-                ansicht = Ansicht.DETAIL;
-                detailKnopf = 0;
-                detailTrailer = null;
-                detailTrailerId = null;
-                fokusGeaendert();
-                if ("Movie".equals(t)) {
-                    netz.execute(() -> {
-                        final String[] tr = Trailer.suchen(this, e);
-                        if (tr == null) return;
-                        h.post(() -> {
-                            if (detailEintrag != null && e.optString("Id").equals(detailEintrag.optString("Id"))) {
-                                detailTrailer = tr;
-                                detailTrailerId = e.optString("Id");
-                                buehne.invalidate();
-                            }
-                        });
-                    });
-                }
+                filmZeigen(e);
         }
+    }
+
+    /** Detailansicht eines Films (oder einer Folge) zeigen; auch für einen Film aus „Passt dazu“. */
+    private void filmZeigen(final JSONObject e) {
+        final String id = e.optString("Id"), t = typ(e);
+        detailEintrag = e;
+        ansicht = Ansicht.DETAIL;
+        detailKnopf = 0;
+        detailTrailer = null;
+        detailTrailerId = null;
+        detailNeu = "Movie".equals(t) && Jellyfin.hintergrundTag(e) != null && Katalog.neueAnsicht(id);
+        detailVoll = null;
+        detailUnten = false;
+        detailDazuFokus = 0;
+        detailDazu = new ArrayList<>();
+        if (detailNeu) {
+            for (JSONObject o : Katalog.passtDazu(id)) {
+                if (Gesehen.hat(o) || detailDazu.size() >= QUER_SPALTEN) continue;
+                detailDazu.add(o);
+                bilder.laden(querUrl(o), (u, bm) -> buehne.invalidate());
+            }
+            netz.execute(() -> {
+                try {
+                    final JSONObject voll = jf.film(id);
+                    h.post(() -> {
+                        if (detailEintrag == null || !id.equals(detailEintrag.optString("Id"))) return;
+                        detailVoll = voll;
+                        buehne.invalidate();
+                    });
+                } catch (Exception ignored) {
+                    // dann eben ohne Spruch und Schauspieler
+                }
+            });
+        }
+        fokusGeaendert();
+        if (!"Movie".equals(t)) return;
+        netz.execute(() -> {
+            final String[] tr = Trailer.suchen(this, e);
+            if (tr == null) return;
+            h.post(() -> {
+                if (detailEintrag != null && id.equals(detailEintrag.optString("Id"))) {
+                    detailTrailer = tr;
+                    detailTrailerId = id;
+                    buehne.invalidate();
+                }
+            });
+        });
     }
 
     private boolean detailTaste(int k, boolean ok, boolean zurueck) {
         JSONObject f = detailEintrag;
         List<String[]> kn = knoepfeFuer(f);
-        if (zurueck) {
+        if (zurueck && !detailStapel.isEmpty()) {
+            // aus einem Film von „Passt dazu“ zurück zum vorherigen Film, der Fokus steht wieder auf derselben Kachel
+            Object[] v = detailStapel.pop();
+            filmZeigen((JSONObject) v[0]);
+            detailDazuFokus = Math.max(0, Math.min((Integer) v[1], detailDazu.size() - 1));
+            detailUnten = !detailDazu.isEmpty();
+        } else if (detailNeu && k == KeyEvent.KEYCODE_DPAD_DOWN) {
+            if (!detailDazu.isEmpty()) detailUnten = true;
+        } else if (detailNeu && k == KeyEvent.KEYCODE_DPAD_UP) {
+            detailUnten = false;
+        } else if (detailNeu && detailUnten && (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+            detailDazuFokus = Math.max(0, Math.min(detailDazu.size() - 1, detailDazuFokus + (k == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1)));
+        } else if (detailNeu && detailUnten && ok) {
+            if (detailDazuFokus < detailDazu.size()) {
+                detailStapel.push(new Object[]{f, detailDazuFokus});
+                filmZeigen(detailDazu.get(detailDazuFokus));
+            }
+        } else if (zurueck) {
             ansicht = detailZurueck;
             detailEintrag = null;
             detailTrailer = null;
@@ -2453,7 +2550,7 @@ public class FilmeActivity extends Activity {
         neu.kopf = s;
         neu.raster = true;
         neu.poster = true;
-        neu.quer = !istReihe && Katalog.istQuer(s.optString("Name"));
+        neu.quer = istReihe ? Katalog.querUeberall() : Katalog.istQuer(s.optString("Name"));
         // Seit 23.12.2026 steht der Inhalt schon im Speicher (Katalog): die Wand ist sofort da, ohne Platzhalter
         JSONObject ri = istReihe ? reiheInfo(s) : null;
         List<JSONObject> da = istReihe ? Katalog.zu(ri != null ? ri.optJSONArray("filme") : null) : Katalog.inKategorie(s.optString("Name"));
@@ -2501,7 +2598,8 @@ public class FilmeActivity extends Activity {
                 wand.sort((x, y) -> Integer.compare(pos.getOrDefault(x.optString("Id"), 9999), pos.getOrDefault(y.optString("Id"), 9999)));
             }
         } else {
-            Map<String, JSONObject> zuReihe = neu.quer ? new HashMap<>() : filmreihenMitglieder();   // Querformat: jeder Film einzeln
+            // Filmreihen als eine Kachel am Ende der Wand; bei Horror steht jeder Film einzeln (quer_einzeln in katalog.json)
+            Map<String, JSONObject> zuReihe = Katalog.einzeln(s.optString("Name")) ? new HashMap<>() : filmreihenMitglieder();
             Map<String, Integer> zahl = new HashMap<>();
             for (JSONObject o : filme) {
                 JSONObject fr = zuReihe.get(o.optString("Id"));
@@ -2554,6 +2652,7 @@ public class FilmeActivity extends Activity {
     private void sammlungenOeffnen(JSONObject kachel) {
         final Seite neu = new Seite("Sammlungen");
         neu.kopf = kachel;
+        neu.quer = Katalog.querUeberall();
         List<JSONObject> l = new ArrayList<>(filmreihen);
         l.sort((x, y) -> reihenName(x).compareToIgnoreCase(reihenName(y)));
         posterWandFuellen(neu, l);
@@ -3055,7 +3154,12 @@ public class FilmeActivity extends Activity {
 
     /** Film nur in DVD-Qualität? (Jellyfin-Tag „DVD“) */
     static boolean dvd(JSONObject e) {
-        return tag(e, "DVD");
+        return tag(e, "DVD") || tag(e, "DVD 720p");
+    }
+
+    /** Blaues Schild „Blu-ray“: ab 1080p, dazu 720p-Filme mit genug Bilddaten (Tag „Blu-ray 720p“, Regel in kino_pflege.py, 23.12.2026). */
+    static boolean bluray(JSONObject e) {
+        return tag(e, "Blu-ray") || tag(e, "Blu-ray 720p");
     }
 
     static boolean tag(JSONObject e, String name) {
@@ -3124,6 +3228,13 @@ public class FilmeActivity extends Activity {
             karte = stift(c, 26, 650, 0xFFFFFFFF);
             leisteText = stift(c, 38, 650, 0xFFFFFFFF);
             taste = stift(c, 36, 600, 0xFFFFFFFF);
+            sFakt = stift(c, 27, 600, 0xFFFFFFFF);
+            sSchild = stift(c, 23, 700, 0xFFFFFFFF);
+            sSpruch = stift(c, 31, 700, 0xFFFFFFFF);
+            sSpruch.setLetterSpacing(-0.003f);
+            sText = stift(c, 27, 450, 0xE6FFFFFF);
+            sLeute = stift(c, 23, 600, 0xDBFFFFFF);
+            sReihe = stift(c, 27, 700, 0xFFFFFFFF);
             symbole[APPS] = Symbole.SUCHE;
             symbole[APPS + 1] = symbolFilm();
             symbole[APPS + 2] = symbolSerie();
@@ -3506,7 +3617,18 @@ public class FilmeActivity extends Activity {
                 if (blend < 1f) bildMalen(c, bildAlt, farbeAlt, 1f, hubAlt);
                 film.versatz(hub * getHeight() / 1080f);
             }
-            if (filmA < 1f) bildMalen(c, bildNeu, farbeNeu, blend * (1f - filmA), hub);
+            Object[] seiteJetzt = ansicht == Ansicht.DETAIL && detailNeu && detailEintrag != null ? seiten.get(detailEintrag.optString("Id")) : null;
+            boolean seiteDa = seiteJetzt != null && seiteJetzt[0] == bildNeu;
+            if (seiteDa) {
+                // das Bild kommt ganz langsam näher (15 Sekunden lang, dann steht es)
+                float t = Math.min(1f, (SystemClock.uptimeMillis() - ueberblendStart) / 15000f);
+                float nah = 1f + 0.035f * (1f - (1f - t) * (1f - t));
+                if (t < 1f) weiter = true;
+                c.save();
+                c.scale(nah, nah, 1345, 340);
+                bildMalen(c, bildNeu, farbeNeu, blend, 0);
+                c.restore();
+            } else if (filmA < 1f) bildMalen(c, bildNeu, farbeNeu, blend * (1f - filmA), hub);
             if (szeneGenre != null && bildNeu != null && !GenreVideo.kennt(szeneGenre) && GenreEffekt.kennt(szeneGenre) && ansicht != Ansicht.DETAIL) {
                 GenreEffekt.malen(c, p, szeneGenre, jetztMs(), blend, hub,
                         wandSzene ? RASTER_OBEN_KLEIN + (SZENE_OBEN_GROSS - RASTER_OBEN_KLEIN) * kopfK + 6 : 640);
@@ -3519,13 +3641,19 @@ public class FilmeActivity extends Activity {
             float zielDetail = detail ? 1f : 0f;
             detailAnim = naeher(detailAnim, zielDetail, dt, 50);
             if (detailAnim != zielDetail) weiter = true;
-            p.setShader(new LinearGradient(0, 0, 1250, 0, new int[]{0xF2050608, 0x99050608, 0x00050608},
-                    new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
-            c.drawRect(0, 0, 1920, 1080, p);
-            p.setShader(new LinearGradient(0, 1080, 0, 420, new int[]{0xFA050608, 0xB3050608, 0x00050608},
-                    new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
-            c.drawRect(0, 420, 1920, 1080, p);
-            p.setShader(null);
+            // dunkle Verläufe unter der Schrift; im fertigen Bild der neuen Filmansicht stecken sie schon drin
+            int dunkel = Math.round(255 * (seiteDa ? 1f - blend : 1f));
+            if (dunkel > 0) {
+                p.setAlpha(dunkel);
+                p.setShader(new LinearGradient(0, 0, 1250, 0, new int[]{0xF2050608, 0x99050608, 0x00050608},
+                        new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+                c.drawRect(0, 0, 1920, 1080, p);
+                p.setShader(new LinearGradient(0, 1080, 0, 420, new int[]{0xFA050608, 0xB3050608, 0x00050608},
+                        new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+                c.drawRect(0, 420, 1920, 1080, p);
+                p.setShader(null);
+                p.setAlpha(255);
+            }
 
             if (suche) return sucheZeichnen(c, dt) | weiter;
 
@@ -3576,6 +3704,7 @@ public class FilmeActivity extends Activity {
                 if ("BoxSet".equals(t) || "Gesehen".equals(t) || "Qualitaet".equals(t) || "Sammlungen".equals(t)) kategorieInfo(c, e);
                 else if ("Folder".equals(t) || "PhotoAlbum".equals(t) || "CollectionFolder".equals(t)) ordnerInfo(c, e);
                 else if ("Photo".equals(t) || "Video".equals(t)) fotoInfo(c, e);
+                else if (detail && detailNeu) weiter |= filmSeite(c, e, seiteJetzt != null ? (Integer) seiteJetzt[1] : 0xFFE9E4DC, dt);
                 else filmInfo(c, e, detail);
             }
             return weiter;
@@ -4053,6 +4182,16 @@ public class FilmeActivity extends Activity {
                 c.drawRoundRect(r, rad, rad, p);
                 p.clearShadowLayer();
             }
+            boolean reihe = "BoxSet".equals(typ(e));
+            if (reihe) {
+                // Filmreihe: dahinter schauen zwei weitere Karten heraus (wie bisher bei den Postern)
+                p.setColor(0xFFFFFFFF);
+                p.setAlpha(Math.round(0x2E * al / 255f));
+                c.drawRoundRect(new RectF(r.left + 26 * zoom, r.top - 11 * zoom, r.right - 26 * zoom, r.top + 30 * zoom), 9 * zoom, 9 * zoom, p);
+                p.setAlpha(Math.round(0x59 * al / 255f));
+                c.drawRoundRect(new RectF(r.left + 13 * zoom, r.top - 5.5f * zoom, r.right - 13 * zoom, r.top + 30 * zoom), 10 * zoom, 10 * zoom, p);
+                p.setAlpha(255);
+            }
             String url = querUrl(e);
             boolean fertig = url != null && url.startsWith(Familie.BASIS);
             Bitmap b = url != null ? bilder.sofort(url) : null;
@@ -4080,10 +4219,25 @@ public class FilmeActivity extends Activity {
                 karte.setTextSize(24 * zoom);
                 karte.setAlpha(al);
                 karte.setTextAlign(Paint.Align.CENTER);
-                c.drawText(kuerzen(e.optString("Name"), karte, w - 40 * zoom), r.centerX(), r.top + hh * 0.81f, karte);
+                c.drawText(kuerzen(reihe ? reihenName(e) : e.optString("Name"), karte, w - 40 * zoom), r.centerX(), r.top + hh * 0.81f, karte);
                 karte.setTextAlign(Paint.Align.LEFT);
                 karte.setTextSize(26);
                 karte.setAlpha(255);
+            }
+            int teile = reihe ? e.optInt("ChildCount", 0) : 0;
+            if (teile > 0) {
+                String tz = teile == 1 ? "1 Film" : teile + " Filme";
+                sSchild.setTextSize(15.5f * zoom);
+                float tw = sSchild.measureText(tz) + 18 * zoom;
+                RectF sr = new RectF(r.left + 10 * zoom, r.top + 10 * zoom, r.left + 10 * zoom + tw, r.top + 35 * zoom);
+                p.setColor(0xFF0A0B0F);
+                p.setAlpha(Math.round(0xB8 * al / 255f));
+                c.drawRoundRect(sr, 7 * zoom, 7 * zoom, p);
+                p.setAlpha(255);
+                sSchild.setAlpha(al);
+                c.drawText(tz, sr.left + 9 * zoom, grund(sSchild, sr.centerY()), sSchild);
+                sSchild.setAlpha(255);
+                sSchild.setTextSize(23);
             }
             float f = Jellyfin.fortschritt(e);
             if (f > 0.01f && f < 0.97f && !Jellyfin.gesehen(e)) {
@@ -4637,6 +4791,205 @@ public class FilmeActivity extends Activity {
                     .build();
         }
 
+        // -------------------------------------------------- Neue Filmansicht (Pilot Horror, 23.12.2026)
+
+        private final TextPaint sFakt, sSchild, sSpruch, sText, sLeute, sReihe;
+        private StaticLayout sInhalt;
+        private String sInhaltZu;
+        private float dazuZoom = 1f;
+        private int dazuZuletzt = -1;
+
+        /** Grundlinie, damit die Schrift senkrecht in der Mitte von cy steht. */
+        private float grund(Paint t, float cy) {
+            return cy - (t.ascent() + t.descent()) / 2f;
+        }
+
+        /**
+         * Text links, immer in denselben Zeilen: Logo, Angaben, Spruch, Handlung, Leute, Knöpfe, darunter „Passt dazu“. Das Bild rechts
+         * und die Farben kommen fertig aus Filmseite. Gleich gebaut wie seiteZeichnen in lg/web/app.js.
+         */
+        private boolean filmSeite(Canvas c, JSONObject e, int akzent, float dt) {
+            boolean weiter = false;
+            float a = detailAnim;
+            int ebene = -1;
+            if (a < 0.995f) ebene = c.saveLayerAlpha(0, 0, 1920, 1080, Math.round(255 * a));
+            c.save();
+            c.translate(-26 * (1f - a), 0);
+            JSONObject voll = detailVoll != null ? detailVoll : e;
+
+            // Logo (gleiche Fläche statt gleicher Breite), Unterkante immer bei 276
+            if (logo != null) {
+                float lw = logo.getWidth(), lh = logo.getHeight();
+                float sk = Math.min(600 / lw, 178 / lh);
+                if (lw / lh < 3f) sk = Math.min(sk, (float) Math.sqrt(66000 / (lw * lh)));
+                r.set(LINKS, 276 - lh * sk, LINKS + lw * sk, 276);
+                Logo.malen(c, logo, r, p, 255);
+            } else if (logoUrlFuer(e) == null) {
+                titel.setTextSize(74);
+                titel.setShadowLayer(Ani.schatten(24), 0, 3, 0x80000000);
+                StaticLayout sl = umbruch(e.optString("Name"), titel, 700, 2);
+                c.save();
+                c.translate(LINKS - 3, 282 - sl.getHeight());
+                sl.draw(c);
+                c.restore();
+                titel.clearShadowLayer();
+                titel.setTextSize(88);
+            }
+
+            // Jahr · Dauer, FSK, DVD/Blu-ray, Auflösung, Bewertung
+            float x = LINKS, cy = 337, y = grund(sFakt, cy);
+            int jahr = e.optInt("ProductionYear", 0);
+            String da = dauer(e.optLong("RunTimeTicks", 0));
+            if (jahr > 0) {
+                c.drawText(String.valueOf(jahr), x, y, sFakt);
+                x += sFakt.measureText(String.valueOf(jahr));
+            }
+            if (da != null) {
+                if (jahr > 0) {
+                    p.setColor(0x99FFFFFF);
+                    c.drawCircle(x + 15.5f, cy, 2.6f, p);
+                    x += 31;
+                }
+                c.drawText(da, x, y, sFakt);
+                x += sFakt.measureText(da);
+            }
+            String f = fsk(e.optString("OfficialRating", null));
+            if (f != null) x = schild(c, f, x + 13, cy, 0, true);
+            String rip = tag(e, "Ripping-Station") ? " · Ripping-Station" : "";
+            if (dvd(e)) x = schild(c, "DVD" + rip, x + 13, cy, 0xFFC62828, false);
+            else if (bluray(e)) x = schild(c, "Blu-ray" + rip, x + 13, cy, 0xFF1565C0, false);
+            String au = aufloesung(e);
+            if (au != null) x = schild(c, au, x + 13, cy, 0x33FFFFFF, false);
+            double bew = note(e);
+            if (bew > 0) {
+                sFakt.setColor(GELB);
+                c.drawText("★ " + String.format(Locale.GERMAN, "%.1f", bew), x + 18, y, sFakt);
+                sFakt.setColor(0xFFFFFFFF);
+            }
+
+            // eine Zeile: Noten der Familie, sonst der Spruch zum Film (nur wenn er ganz hineinpasst)
+            float oben = 384;
+            Familie.Info fam = Familie.fuer(e);
+            JSONArray sp = voll.optJSONArray("Taglines");
+            String spruch = sp != null ? sp.optString(0, "").replace("...", "…").replace(" …", "…").trim() : "";
+            if (fam != null) {
+                familieZeichnen(c, fam, 413, 1f);
+                oben = 434;
+            } else if (!spruch.isEmpty()) {
+                sSpruch.setTextSize(31);
+                while (sSpruch.getTextSize() > 26 && sSpruch.measureText(spruch) > 690) sSpruch.setTextSize(sSpruch.getTextSize() - 1);
+                if (sSpruch.measureText(spruch) <= 690) {
+                    sSpruch.setColor(akzent);
+                    c.drawText(spruch, LINKS, grund(sSpruch, 404), sSpruch);
+                    oben = 436;
+                }
+            }
+
+            // Handlung: endet immer vor den Schauspielern
+            String inhalt = e.optString("Overview", "");
+            int zeilen = oben > 400 ? 4 : 5;
+            if (!inhalt.isEmpty()) {
+                String zu = e.optString("Id") + zeilen;
+                if (!zu.equals(sInhaltZu)) {
+                    sInhaltZu = zu;
+                    float hoch = sText.descent() - sText.ascent();
+                    sInhalt = StaticLayout.Builder.obtain(inhalt, 0, inhalt.length(), sText, Filmseite.TEXT_BREITE).setMaxLines(zeilen)
+                            .setEllipsize(TextUtils.TruncateAt.END).setIncludePad(false).setLineSpacing(39 - hoch, 1f).build();
+                }
+                c.save();
+                c.translate(LINKS, oben + 2);
+                sInhalt.draw(c);
+                c.restore();
+            }
+
+            // Schauspieler und Regie; angefangene Filme zeigen statt der Regie, wie viel noch fehlt
+            String mit = leute(voll, "Actor", 3), regie = leute(voll, "Director", 2);
+            long pos = Jellyfin.position(e), ges = e.optLong("RunTimeTicks", 0);
+            if (!mit.isEmpty()) leuteZeile(c, "Mit ", mit, 622);
+            if (pos > 0 && ges > pos && !Jellyfin.gesehen(e)) {
+                RectF bar = new RectF(LINKS, 652, LINKS + 220, 659);
+                p.setColor(0x4DFFFFFF);
+                c.drawRoundRect(bar, 4, 4, p);
+                bar.right = LINKS + 220 * Jellyfin.fortschritt(e);
+                p.setColor(GELB);
+                c.drawRoundRect(bar, 4, 4, p);
+                sLeute.setColor(0xDBFFFFFF);
+                c.drawText("noch " + dauer(ges - pos), LINKS + 240, grund(sLeute, 655), sLeute);
+            } else if (!regie.isEmpty()) leuteZeile(c, "Regie ", regie, 655);
+
+            // Knöpfe: dieselben wie sonst, etwas kleiner
+            float kl = 0.93f;
+            c.save();
+            c.translate(LINKS * (1 - kl), 702 * (1 - kl));
+            c.scale(kl, kl);
+            knoepfe(c, e, 702, 1f);
+            c.restore();
+
+            // Passt dazu
+            if (!detailDazu.isEmpty()) {
+                int jetzt = detailUnten ? detailDazuFokus : -1;
+                if (jetzt != dazuZuletzt) {
+                    dazuZuletzt = jetzt;
+                    dazuZoom = 1f;
+                }
+                if (jetzt >= 0) {
+                    dazuZoom = naeher(dazuZoom, 1.1f, dt, 42);
+                    if (dazuZoom != 1.1f) weiter = true;
+                }
+                c.drawText("Passt dazu", LINKS, grund(sReihe, 843), sReihe);
+                for (int i = 0; i < detailDazu.size(); i++)
+                    if (i != jetzt) querKachel(c, detailDazu.get(i), LINKS + i * (QUER_W + QUER_LUECKE), 872, 1f, jetzt >= 0 ? 205 : 235, false);
+                if (jetzt >= 0 && jetzt < detailDazu.size())
+                    querKachel(c, detailDazu.get(jetzt), LINKS + jetzt * (QUER_W + QUER_LUECKE), 872, dazuZoom, 255, true);
+            }
+            c.restore();
+            if (ebene >= 0) c.restoreToCount(ebene);
+            return weiter;
+        }
+
+        /** Kleines Schild (FSK mit Rand, DVD/Blu-ray/Auflösung gefüllt). Gibt die rechte Kante zurück. */
+        private float schild(Canvas c, String t, float x, float cy, int farbe, boolean rand) {
+            float w = sSchild.measureText(t) + 24;
+            r.set(x, cy - 19, x + w, cy + 19);
+            if (rand) {
+                r.inset(1, 1);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(2f);
+                p.setColor(0xB3FFFFFF);
+                c.drawRoundRect(r, 8.5f, 8.5f, p);
+                p.setStyle(Paint.Style.FILL);
+            } else {
+                p.setColor(farbe);
+                c.drawRoundRect(r, 9, 9, p);
+            }
+            c.drawText(t, x + 12, grund(sSchild, cy), sSchild);
+            return x + w;
+        }
+
+        private void leuteZeile(Canvas c, String was, String namen, float cy) {
+            float y = grund(sLeute, cy);
+            sLeute.setTypeface(Schriften.gewicht(FilmeActivity.this, 500));
+            sLeute.setColor(0x9EFFFFFF);
+            c.drawText(was, LINKS, y, sLeute);
+            float x = LINKS + sLeute.measureText(was);
+            sLeute.setTypeface(Schriften.gewicht(FilmeActivity.this, 600));
+            sLeute.setColor(0xDBFFFFFF);
+            c.drawText(kuerzen(namen, sLeute, 700 - (x - LINKS)), x, y, sLeute);
+        }
+
+        /** Die ersten Namen einer Rolle (Actor, Director) aus der vollen Film-Auskunft. */
+        private String leute(JSONObject e, String art, int hoechstens) {
+            JSONArray a = e.optJSONArray("People");
+            StringBuilder sb = new StringBuilder();
+            int n = 0;
+            for (int i = 0; a != null && i < a.length() && n < hoechstens; i++) {
+                JSONObject o = a.optJSONObject(i);
+                if (o == null || !art.equals(o.optString("Type")) || o.optString("Name").isEmpty()) continue;
+                sb.append(n++ > 0 ? ", " : "").append(o.optString("Name"));
+            }
+            return sb.toString();
+        }
+
         // -------------------------------------------------- Infos
 
         private void filmInfo(Canvas c, JSONObject e, boolean detail) {
@@ -4703,7 +5056,7 @@ public class FilmeActivity extends Activity {
                 c.drawText(f, x + 12, y, meta);
                 x += w + 16;
             }
-            boolean istDvd = dvd(e), istBd = !istDvd && tag(e, "Blu-ray");
+            boolean istDvd = dvd(e), istBd = !istDvd && bluray(e);
             if (istDvd || istBd) {
                 // Qualität als kleine Kachel: rot „DVD“ (Tag „DVD“, nach „ [DVD]“ im Dateinamen), blau „Blu-ray“
                 // (Tag „Blu-ray“: ab Full HD, keine Kino-Mitschnitte – seit 21.11.2026), beide von kino_pflege.py qualitaet
@@ -4786,7 +5139,7 @@ public class FilmeActivity extends Activity {
             float x = LINKS;
             for (int i = 0; i < k.size(); i++) {
                 String art = k.get(i)[0], text = k.get(i)[1];
-                boolean f = i == detailKnopf;
+                boolean f = i == detailKnopf && !(detailNeu && detailUnten);
                 float w = text.isEmpty() ? 84 : knopf.measureText(text) + 120;
                 r.set(x, y, x + w, y + 84);
                 if (f) {
@@ -4975,7 +5328,7 @@ public class FilmeActivity extends Activity {
             }
             if (!f.gesehen.isEmpty()) {
                 klein.setAlpha(Math.round(0xB3 * a));
-                c.drawText("Gesehen: " + TextUtils.join(", ", f.gesehen), x + 6, y, klein);
+                c.drawText("Gesehen: " + TextUtils.join(", ", f.gesehen), x > LINKS ? x + 6 : x, y, klein);
                 klein.setAlpha(0xB3);
             }
             p.setAlpha(255);
