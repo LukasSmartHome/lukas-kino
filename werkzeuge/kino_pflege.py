@@ -21,6 +21,7 @@
 #   qualitaet [--los]        Jellyfin-Tags „DVD“, „Blu-ray“ (ab 1080p, ohne Kino-Mitschnitte) und „Ripping-Station“ für die Kacheln
 #   filmreihen [--los]       TMDB-Filmreihen (ab 2 Filmen) und „Marvel Cinematic Universe“ als Sammlungen anlegen/ergänzen
 #   reihen [--los]           Filmreihen: Namen aufräumen, Reihenfolge (Episoden), Poster des ersten Films -> /share/kino/reihen.json
+#   hintergrund ID ADRESSE   Hintergrund eines Films von Hand setzen (Bild-Adresse von TMDB); bleibt dann fest
 #   luecken [--los]          fehlende Beschreibungen, Hintergründe und Poster (statt Standbild) von TMDB/Fanart nachziehen,
 #                            Hintergründe unter 1900 Pixel gegen größere tauschen
 #   taeglich                 alles für den täglichen Lauf (Trailer, Kategorien, Qualität, Filmreihen, Lücken, Logos,
@@ -946,19 +947,64 @@ def befehl_luecken(los=False, still=False):
     return n_text + n_hg + n_poster + n_scharf
 
 
+ALTE_HINTERGRUENDE = "/media/Filme4/Kino/_Pruefen/Hintergruende_alt"
+
+
+def _hintergruende(film, key):
+    return [b for b in (anfrage("/Items/{}/Images".format(film), key) or []) if b.get("ImageType") == "Backdrop"]
+
+
+def hintergrund_allein(film, soll, key, name=""):
+    """Nur den Hintergrund mit soll = (Breite, Dateigröße) behalten. Hat ein Film mehrere, merkt sich Jellyfin die
+    Reihenfolge nicht (nach einer Weile steht wieder der alte vorn, festgestellt 23.12.2026). Die anderen werden vorher
+    auf die 14-TB-Platte gesichert (ALTE_HINTERGRUENDE); ohne Platte passiert nichts. Gibt True zurück, wenn alles passt."""
+    if not os.path.isdir(os.path.dirname(ALTE_HINTERGRUENDE)):
+        return False
+    os.makedirs(ALTE_HINTERGRUENDE, exist_ok=True)
+    for _ in range(8):
+        l = _hintergruende(film, key)
+        if not any((b.get("Width"), b.get("Size")) == tuple(soll) for b in l):
+            return False
+        weg = [(n, b) for n, b in enumerate(l) if (b.get("Width"), b.get("Size")) != tuple(soll)]
+        if not weg:
+            return len(l) == 1 or all((b.get("Width"), b.get("Size")) == tuple(soll) for b in l)
+        n, b = weg[-1]
+        req = urllib.request.Request(S + "/Items/{}/Images/Backdrop/{}".format(film, n), headers={"Authorization": 'MediaBrowser Token="{}"'.format(key)})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            roh = r.read()
+        if len(roh) != b.get("Size"):
+            return False              # nicht das erwartete Bild – lieber nichts wegnehmen
+        ziel = os.path.join(ALTE_HINTERGRUENDE, "{}_{}_{}.jpg".format(film, b.get("Width"), b.get("Size")))
+        if not os.path.exists(ziel):
+            with open(ziel, "wb") as f:
+                f.write(roh)
+            with open(os.path.join(ALTE_HINTERGRUENDE, "liste.tsv"), "a", encoding="utf-8") as f:
+                f.write("\t".join((time.strftime("%Y-%m-%d %H:%M"), film, name, os.path.basename(ziel))) + "\n")
+        anfrage("/Items/{}/Images/Backdrop/{}".format(film, n), key, "DELETE")
+    return False
+
+
+def hintergrund_setzen(film, url, key, name=""):
+    """Hintergrund eines Films gegen das Bild unter url (TMDB) tauschen; der alte wird gesichert."""
+    alt = {(b.get("Width"), b.get("Size")) for b in _hintergruende(film, key)}
+    anfrage("/Items/{}/RemoteImages/Download?".format(film) + q(type="Backdrop", imageUrl=url), key, "POST")
+    neu = [(b.get("Width"), b.get("Size")) for b in _hintergruende(film, key) if (b.get("Width"), b.get("Size")) not in alt]
+    return bool(neu) and hintergrund_allein(film, neu[0], key, name)
+
+
 def _hintergruende_schaerfen(filme, key, los, still, hoechstens=40):
     """Hintergründe unter 1900 Pixel Breite wirken am großen Fernseher unscharf (Meldung Lukas 23.12.2026, z. B. Attraction
-    mit 1280x720). Gibt es ein größeres Szenenbild ohne Schrift, kommt es nach vorn; das alte bleibt als zweites Bild stehen.
-    Gemerkt wird in hintergrund_geprueft.json, damit nicht jeden Tag alles neu gefragt wird (nach 60 Tagen nochmal)."""
+    mit 1280x720). Gibt es ein größeres Szenenbild ohne Schrift, wird getauscht. Gemerkt wird in hintergrund_geprueft.json:
+    „fest“ = von Hand ausgesucht, bleibt; sonst wird ein Film ohne besseres Bild erst nach 60 Tagen nochmal geprüft."""
     merk_p = os.path.join(WERK, "hintergrund_geprueft.json")
     merk, n, jetzt = lesen(merk_p), 0, int(time.time())
     for e in filme:
         tag = (e.get("BackdropImageTags") or [""])[0]
         m = merk.get(e["Id"]) or {}
-        if not tag or (m.get("tag") == tag and (m.get("w", 0) >= 1900 or jetzt - m.get("z", 0) < 60 * 86400)):
+        if not tag or m.get("fest") or (m.get("tag") == tag and (m.get("w", 0) >= 1900 or jetzt - m.get("z", 0) < 60 * 86400)):
             continue
-        da = [b for b in (anfrage("/Items/{}/Images".format(e["Id"]), key) or []) if b.get("ImageType") == "Backdrop"]
-        w = (da[0].get("Width") or 0) if da else 0
+        da = _hintergruende(e["Id"], key)
+        w = max([b.get("Width") or 0 for b in da] or [0])
         if da and w < 1900:
             if n >= hoechstens:
                 continue
@@ -970,17 +1016,13 @@ def _hintergruende_schaerfen(filme, key, los, still, hoechstens=40):
                 if not still:
                     print("  schärfer: {} {} -> {}".format(e.get("Name"), w, kand[0].get("Width")))
                 if los:
-                    anfrage("/Items/{}/RemoteImages/Download?".format(e["Id"]) + q(type="Backdrop", imageUrl=kand[0]["Url"]), key, "POST")
-                    jetzt_da = [b for b in (anfrage("/Items/{}/Images".format(e["Id"]), key) or []) if b.get("ImageType") == "Backdrop"]
-                    if len(jetzt_da) > len(da):
-                        anfrage("/Items/{}/Images/Backdrop/{}/Index?newIndex=0".format(e["Id"], len(jetzt_da) - 1), key, "POST")
+                    hintergrund_setzen(e["Id"], kand[0]["Url"], key, e.get("Name") or "")
                     continue          # der neue Stand wird beim nächsten Lauf gemerkt
         if los:
             merk[e["Id"]] = {"tag": tag, "w": w, "z": jetzt}
     if los:
         schreiben(merk_p, merk)
     return n
-
 
 
 # ------------------------------------------------------------------ vorwaermen
@@ -1206,6 +1248,14 @@ if __name__ == "__main__":
         befehl_reihen(los="--los" in a)
     elif a[0] == "luecken":
         befehl_luecken(los="--los" in a)
+    elif a[0] == "hintergrund":
+        # von Hand: hintergrund FILM-ID BILD-ADRESSE (TMDB). Bleibt danach „fest“, der Tageslauf tauscht ihn nicht mehr
+        ok = hintergrund_setzen(a[1], a[2], schluessel())
+        mp = os.path.join(WERK, "hintergrund_geprueft.json")
+        m = lesen(mp)
+        m[a[1]] = {"fest": True, "z": int(time.time())}
+        schreiben(mp, m)
+        print("gesetzt" if ok else "nicht geklappt")
     elif a[0] == "auto":
         # für den Sensor: kurze Zeile, Fehler als „fehler: …“
         try:
