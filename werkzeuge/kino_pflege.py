@@ -33,6 +33,7 @@ S = "http://192.168.178.44:8096"
 C = "/config" if os.path.isdir("/config/.storage") else "/homeassistant"
 WERK = os.path.join(C, "kino_werkzeuge")
 TRAILER_ZIEL = "/share/kino/trailer.json"
+TRAILER_LAUF = os.path.join(WERK, "trailer_lauf.txt")      # liegt nur da, solange ein Trailer-Lauf arbeitet
 TRAILER_EIGEN = os.path.join(WERK, "trailer_eigen.json")      # {Jellyfin-ID oder tmdb:N: {"yt": "...", "t": "..."}} oder {"keiner": true}
 KATEGORIEN = os.path.join(WERK, "kategorien.json")
 # Die 16 Genre-Kategorien. Alles andere, was in Jellyfin eine Sammlung ist, gilt als Filmreihe.
@@ -487,6 +488,21 @@ def befehl_trailer(alle=False, still=False, ohne_neu=False, suche_neu=False, max
     """Trailer-Liste. Seit 23.12.2026 zählt der gesprochene Ton (Feld „ton“): Einträge ohne geprüften Ton und Filme, die
     inzwischen anders heißen (neu zugeordnet), kommen nochmal dran, Filme ohne deutschen Trailer alle 14 Tage.
     --pruefen: alles auf einmal statt höchstens max_neu je Lauf."""
+    # läuft schon einer (z. B. von Hand im File editor)? Beide würden dieselbe Datei schreiben – dann lieber auslassen.
+    if os.path.exists(TRAILER_LAUF) and time.time() - os.path.getmtime(TRAILER_LAUF) < 300:
+        if not still:
+            print("Trailer-Suche läuft schon – übersprungen")
+        return "läuft schon"
+    try:
+        return _trailer_lauf(alle, still, ohne_neu, suche_neu, max_neu, pruefen)
+    finally:
+        try:
+            os.remove(TRAILER_LAUF)
+        except OSError:
+            pass
+
+
+def _trailer_lauf(alle, still, ohne_neu, suche_neu, max_neu, pruefen):
     key = schluessel()
     user = [u for u in anfrage("/Users", key) if u["Policy"]["IsAdministrator"]][0]["Id"]
     filme = filme_holen(key, user)
@@ -561,6 +577,8 @@ def befehl_trailer(alle=False, still=False, ohne_neu=False, suche_neu=False, max
         return ohne, fremd
 
     for e in dran:
+        with open(TRAILER_LAUF, "w") as f:
+            f.write(time.strftime("%H:%M:%S"))
         try:
             r = eins(e)
         except Gebremst as ex:
@@ -1373,7 +1391,7 @@ if __name__ == "__main__":
                                    ("Kacheln", lambda los, still: kk.befehl_kacheln(still=True)), ("Katalog", lambda los, still: kk.befehl_katalog(still=True))):
                 try:
                     erg = schritt(los=True, still=True)
-                    teile.append("{} {}".format(titel, erg if titel != "Trailer" else str(erg) + " ohne"))
+                    teile.append("{} {}".format(titel, erg if titel != "Trailer" or isinstance(erg, str) else str(erg) + " ohne"))
                 except Exception as fx:
                     teile.append("{} fehler {}".format(titel, str(fx)[:40]))
             if os.path.exists(os.path.join(WERK, "vorwaermen_pause")):
