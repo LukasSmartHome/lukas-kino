@@ -6,7 +6,7 @@
 # Jellyfin-Schlüssel nur aus <config>/jellyfin_schluessel.txt (wird nie ausgegeben).
 #
 # Befehle:
-#   vorwaermen [alles|filme|fotos] [--neue] [--max N]   alle Vorschaubilder in den Größen der Fernseher bei Jellyfin
+#   vorwaermen [alles|kategorien|filme|fotos] [--neue] [--max N]   alle Vorschaubilder in den Größen der Fernseher bei Jellyfin
 #                            einmal anfragen (danach liegen sie fertig im Zwischenspeicher), Stand in vorwaermen_stand.json
 #   logos [--los]            verpixelte Logos (SVG oder klein) gegen große PNG-Logos aus TMDB/Fanart tauschen
 #   daten [ziel.json]        alle Filme mit Genres, Sammlungen, Trailer-Links (zum Prüfen)
@@ -1171,7 +1171,7 @@ def befehl_vorwaermen(teil="alles", nur_neue=False, hoechstens=0, pause=0.4, min
     """Alle Vorschaubilder einmal in genau den Größen anfragen, die die Fernseher benutzen. Jellyfin rechnet jedes Bild
     beim ersten Abruf aus dem Original klein und legt es in seinen Zwischenspeicher – danach kommt es sofort.
     TCL (ohne Accept, bekommt JPEG) und LG-Browser (WebP) bekommen je eine eigene Fassung.
-    teil: alles, filme, fotos oder ordner. hoechstens: so viele Abrufe je Lauf (0 = alle). Stand in vorwaermen_stand.json.
+    teil: alles, kategorien, filme, fotos oder ordner. hoechstens: so viele Abrufe je Lauf (0 = alle). Stand in vorwaermen_stand.json.
 
     Bewusst gemütlich (seit 23.12.2026): immer nur EIN Bild auf einmal mit einer kleinen Pause. Ein schneller Lauf hat
     Jellyfin an dem Abend den Arbeitsspeicher vollgeschrieben (4 GB für alles), der Pi hat Jellyfin beendet und neu
@@ -1285,6 +1285,26 @@ def befehl_vorwaermen(teil="alles", nur_neue=False, hoechstens=0, pause=0.4, min
 
 def _vorwaermen_liste(teil, key, user, stand, dazu, melden, luft_holen):
     """Welche Bilder die Fernseher in welcher Größe holen (dazu() fragt sie einzeln an)."""
+    if teil in ("alles", "filme", "kategorien"):
+        # zuerst die Bilder der 16 Kategorien (in bester Qualität, siehe Jellyfin.genreKachel) und die Kacheln der Filmreihen:
+        # beides sieht man gleich beim Öffnen
+        stand["phase"] = "kategorien"
+        melden()
+        genres = genre_namen()
+        for e in anfrage("/Items?" + q(userId=user, includeItemTypes="BoxSet", recursive="true",
+                                         fields="ImageTags,BackdropImageTags"), key).get("Items") or []:
+            i, t, b = e["Id"], (e.get("ImageTags") or {}).get("Primary"), (e.get("BackdropImageTags") or [None])[0]
+            if e.get("Name") in genres:
+                if t:
+                    dazu("/Items/{}/Images/Primary?fillHeight=588&quality=96&tag={}".format(i, t))
+                if b:
+                    dazu("/Items/{}/Images/Backdrop/0?fillWidth=1920&quality=96&tag={}".format(i, b))
+                    dazu("/Items/{}/Images/Backdrop/0?fillWidth=1280&quality=96&tag={}".format(i, b), (WEBP,))
+            elif b:
+                dazu("/Items/{}/Images/Backdrop/0?fillHeight=400&quality=90&tag={}".format(i, b), (None,))      # Kachel am TCL
+                dazu("/Items/{}/Images/Backdrop/0?fillHeight=440&quality=90&tag={}".format(i, b), (WEBP,))      # Kachel am LG
+                dazu("/Items/{}/Images/Backdrop/0?fillWidth=1920&quality=85&tag={}".format(i, b))
+                dazu("/Items/{}/Images/Backdrop/0?fillWidth=1280&quality=80&tag={}".format(i, b), (WEBP,))
     if teil in ("alles", "filme"):
         stand["phase"] = "filme"
         melden()

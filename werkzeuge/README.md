@@ -193,7 +193,7 @@ Läuft im File editor auf dem Pi (Kopie in `/config/kino_werkzeuge/`, Jellyfin-S
   bleibt dann fest (`hintergrund_geprueft.json`).
 - `taeglich` – der Lauf der Automation „Kino-Pflege“: Zuordnung, Trailer, Kategorien, Qualität, Filmreihen, Lücken, Logos,
   Querformat-Kacheln, Katalog, Vorschaubilder. Kein Schritt hält den nächsten auf.
-- `vorwaermen [filme|fotos|alles] [--neue] [--max N]` – lässt Jellyfin die Bilder schon vorher in den Größen der Fernseher
+- `vorwaermen [kategorien|filme|fotos|alles] [--neue] [--max N]` – lässt Jellyfin die Bilder schon vorher in den Größen der Fernseher
   berechnen. Absichtlich langsam (ein Bild nach dem anderen, 2 je Sekunde): Der Pi hat nur 4 GB, ein schneller Lauf hat Jellyfin
   am 23.12.2026 abstürzen lassen. Wartet, wenn jemand schaut oder weniger als 600 MB frei sind. Notbremse: Datei
   `vorwaermen_pause` neben das Skript legen.
