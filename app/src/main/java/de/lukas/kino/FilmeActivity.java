@@ -313,7 +313,8 @@ public class FilmeActivity extends Activity {
         bilder.platte(getCacheDir());
         titelSpeicher = getSharedPreferences("lukaskino_titelbilder2", MODE_PRIVATE);
         buehne = new Buehne(this);
-        setContentView(buehne);
+        film = new GenreVideo(this, () -> buehne.invalidate());
+        setContentView(film.rahmen(buehne));
         verstecken();
         auftrag = new KinoHa.Waechter(this, this::abspielen, this::liveNeu);
         if (jf.angemeldet()) laden();
@@ -353,12 +354,29 @@ public class FilmeActivity extends Activity {
         if (jf.angemeldet() && familieZeit > 0 && SystemClock.uptimeMillis() - familieZeit > 180_000) netz.execute(this::familieLaden);
         if (jf.angemeldet() && familieZeit > 0) katalogLaden(20 * 60_000L);
         auftrag.an();
+        film.an();
+        genreVideosLaden();
     }
 
     @Override
     protected void onPause() {
         super.onPause();
         auftrag.aus();
+        film.aus();        // Decoder freigeben, bevor ein Film oder Trailer startet
+    }
+
+    /** Liste und Videos der Kategorien im Hintergrund holen (liegt danach auf dem Fernseher). */
+    private void genreVideosLaden() {
+        final java.io.File ablage = getCacheDir();
+        Thread t = new Thread(() -> {
+            GenreVideo.laden(ablage);
+            h.post(() -> buehne.invalidate());
+        }, "genre-videos");
+        t.setPriority(Thread.MIN_PRIORITY);
+        t.start();
+        h.postDelayed(() -> {
+            if (!isFinishing()) film.vorbereiten();
+        }, 3500);
     }
 
     @Override
@@ -1777,6 +1795,8 @@ public class FilmeActivity extends Activity {
     /** Zeigt der Hintergrund gerade die gezeichnete Szene einer Kategorie (Horror, Western …)? Dann ihr Name, sonst null. */
     private String szeneGenre;
     private float hubGezeigt, hubAlt;   // senkrechter Versatz des aktuellen bzw. des vorherigen Bildes (für die Überblendung)
+    private GenreVideo film;            // bewegte Bilder hinter den Kategorien (seit 23.12.2026)
+    private boolean filmAlt;            // beim Wechsel lief gerade ein Kategorie-Video: es bleibt unter der Überblendung stehen
     private long ueberblendStart;
     private String bildUrl, logoUrl;
     private final Map<String, String> titelbilder = new HashMap<>(); // Ordner-Id -> Bild-URL
@@ -1942,6 +1962,8 @@ public class FilmeActivity extends Activity {
             return;
         }
         szeneGenre = genre;
+        filmAlt = buehne.filmA > 0.5f;
+        buehne.filmA = 0f;
         hubAlt = hubGezeigt;
         bildAlt = bildNeu;
         farbeAlt = farbeNeu;
@@ -2089,6 +2111,7 @@ public class FilmeActivity extends Activity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent ev) {
         if (ev.getAction() != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(ev);
+        film.taste();
         tasteWdh = ev.getRepeatCount();
         tasteZeit = ev.getEventTime();
         int k = ev.getKeyCode();
@@ -3078,13 +3101,13 @@ public class FilmeActivity extends Activity {
         private float szeneHoch;          // 0..1: in der Poster-Wand einer Kategorie rutscht die Szene nach oben (Motiv neben den Namen)
         private long blinkt;              // in so vielen Millisekunden wechselt der Strich im Suchfeld
         private boolean effektAn;         // die Genre-Szene bewegt sich: ruhig weiterzeichnen (ca. 25 Bilder pro Sekunde)
+        private float filmA;              // 0..1: so weit ist das ruhige Bild der Kategorie ausgeblendet (darunter läuft ihr Video)
         private JSONObject letzterFokus;
         private final Path[] symbole = new Path[LEISTE.length];
         private final Bitmap[] appSymbole = new Bitmap[APPS]; // echte App-Symbole (Spotify, Prime, Netflix, YouTube)
 
         Buehne(Context c) {
-            super(c);
-            setBackgroundColor(0xFF07080B);
+            super(c);          // kein eigener Hintergrund: darunter liegen die Grundfarbe und das Video der Kategorie (GenreVideo)
             titel = stift(c, 88, 800, 0xFFFFFFFF);
             titel.setLetterSpacing(-0.02f);
             meta = stift(c, 28, 600, 0xE6FFFFFF);
@@ -3468,12 +3491,23 @@ public class FilmeActivity extends Activity {
             if (szeneHoch != hz) weiter = true;
             // großer Kopf (erste Zeile, oberes Drittel): fast das ganze Motiv; kleiner Kopf: der wichtigste Streifen
             float kopfK = Ani.EASE.getInterpolation(Math.max(0f, Math.min(1f, seite.kopfAnim)));
-            float hub = szeneGenre != null ? -Ani.mix(GenreEffekt.wandHub(szeneGenre, false), GenreEffekt.wandHub(szeneGenre, true), kopfK)
+            float hub = szeneGenre != null ? -Ani.mix(GenreVideo.schub(szeneGenre, false), GenreVideo.schub(szeneGenre, true), kopfK)
                     * Ani.EASE.getInterpolation(Math.max(0f, Math.min(1f, szeneHoch))) : 0f;
             hubGezeigt = hub;
-            if (blend < 1f) bildMalen(c, bildAlt, farbeAlt, 1f, hubAlt);
-            bildMalen(c, bildNeu, farbeNeu, blend, hub);
-            if (szeneGenre != null && bildNeu != null && GenreEffekt.kennt(szeneGenre) && ansicht != Ansicht.DETAIL) {
+            // Kategorie mit eigenem Video: steht man kurz darauf, läuft es unter der Bühne an und das ruhige Bild blendet aus
+            boolean mitFilm = GenreVideo.kennt(szeneGenre) && bildNeu != null && ansicht == Ansicht.LISTE && blend >= 1f;
+            film.zeigen(mitFilm ? szeneGenre : null);
+            float filmSoll = mitFilm && film.laeuft(szeneGenre) ? 1f : 0f;
+            filmA = naeher(filmA, filmSoll, dt, filmSoll > 0 ? 230 : 110);
+            if (filmA != filmSoll) weiter = true;
+            if (blend < 1f && filmAlt) {
+                film.versatz(hubAlt * getHeight() / 1080f);          // das Video der vorherigen Kategorie bleibt darunter stehen
+            } else {
+                if (blend < 1f) bildMalen(c, bildAlt, farbeAlt, 1f, hubAlt);
+                film.versatz(hub * getHeight() / 1080f);
+            }
+            if (filmA < 1f) bildMalen(c, bildNeu, farbeNeu, blend * (1f - filmA), hub);
+            if (szeneGenre != null && bildNeu != null && !GenreVideo.kennt(szeneGenre) && GenreEffekt.kennt(szeneGenre) && ansicht != Ansicht.DETAIL) {
                 GenreEffekt.malen(c, p, szeneGenre, jetztMs(), blend, hub,
                         wandSzene ? RASTER_OBEN_KLEIN + (SZENE_OBEN_GROSS - RASTER_OBEN_KLEIN) * kopfK + 6 : 640);
                 effektAn = true;

@@ -1453,6 +1453,14 @@ body {
 #wand.poster.szene.klein .w-rechts { top: 52px; }
 #wand.poster.szene.klein .w-fenster { top: 98px; }
 
+/* Bewegte Bilder hinter den Kategorien (23.12.2026): liegen genau auf dem ruhigen Bild, die linke Kante läuft weich aus */
+#szfilm { overflow: hidden; pointer-events: none; transition: transform .3s cubic-bezier(.25, .1, .25, 1); }
+.szf {
+  position: absolute; top: 0; height: 1080px; opacity: 0; transition: opacity .35s linear;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 120px); mask-image: linear-gradient(90deg, transparent 0, #000 120px);
+}
+.szf.an { opacity: 1; transition: opacity 1s cubic-bezier(.25, .1, .25, 1); }
+
 /* Ein bisschen Leben: wenige kleine Teile, nur transform und opacity */
 #fx { overflow: hidden; pointer-events: none; height: 640px; transition: transform .3s cubic-bezier(.25, .1, .25, 1); }
 #fx i, #fx b, #fx u { position: absolute; display: block; will-change: transform, opacity; }

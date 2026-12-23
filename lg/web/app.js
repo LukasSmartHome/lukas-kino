@@ -2452,6 +2452,7 @@
     b.id = 'buehne';
     b.innerHTML = ''
       + '<div class="ebene" id="bgs"><div class="bg"></div><div class="bg"></div></div>'
+      + '<div class="ebene" id="szfilm"></div>'
       + '<div class="ebene" id="verlauf"></div>'
       + '<div class="ebene" id="fx"></div>'
       + '<div class="ebene" id="liste"><div id="reihen"></div><div id="info"></div></div>'
@@ -2493,6 +2494,7 @@
     el.buehne = b;
     el.bg = Array.prototype.slice.call(b.querySelectorAll('.bg'));
     el.bgs = q('#bgs');
+    el.szfilm = q('#szfilm');
     el.verlauf = q('#verlauf');
     el.fx = q('#fx');
     el.liste = q('#liste');
@@ -2725,6 +2727,7 @@
     nachladen();
     fokusGeaendert();
     // Startseite steht: jetzt alles für Kategorien und Suche in den Speicher (stört nicht, läuft in kleinen Portionen)
+    if (b === 'filme') genreLaden();
     if (b === 'filme') setTimeout(function () { if (!P.offen) katalogLaden(600000).then(null, function () { /* dann beim Öffnen */ }); }, 900);
   }
 
@@ -3090,6 +3093,52 @@
     el.fx.innerHTML = h;
   }
 
+  // ------------------------------------------------------------------ Bewegte Bilder hinter den Kategorien (23.12.2026)
+  // Bilder und Videos von Lukas: genre.json auf dem Pi (/share/kino/genre) sagt, welche Kategorie welches Bild hat und wie weit
+  // es in der geöffneten Kategorie nach oben rutscht. Bleibt man kurz auf einer Kategorie stehen, blendet über dem ruhigen
+  // Bild ein bewegtes WebP ein (nur der rechte, bewegte Teil). Bewusst kein <video>: das LG-Gerät hat dafür nur einen
+  // Abspieler, der soll für Filme und Musik frei bleiben. Im leichten Modus (Jonas) bleibt es beim ruhigen Bild.
+  // Fehlt genre.json, bleibt alles wie vorher (gezeichnete Szenen mit FX). Gleich gebaut wie GenreVideo.java am TCL.
+  let GENRE = {}, genreStand = '', szJetzt = null, szTimer = 0;
+
+  function genreLaden() {
+    fetch('../genre/genre.json?t=' + Date.now()).then(function (r) { return r.ok ? r.json() : null; }).then(function (o) {
+      if (!o || !o.kategorien) return;
+      GENRE = o.kategorien;
+      genreStand = o.stand || '1';
+      if (bgGenre) zeichnen();
+    }).catch(function () { /* dann wie vorher */ });
+  }
+
+  function szFilmSetzen(genre) {
+    const g = !LEICHT && genre && GENRE[genre] ? genre : null;
+    if ((szJetzt && szJetzt.genre) === g || (!szJetzt && !g)) return;
+    clearTimeout(szTimer);
+    const alt = szJetzt && szJetzt.img;
+    if (alt) {
+      alt.classList.remove('an');
+      setTimeout(function () { if (alt.parentNode) alt.parentNode.removeChild(alt); alt.src = ''; }, 420);
+    }
+    szJetzt = g ? { genre: g, img: null } : null;
+    if (!g) return;
+    const ich = szJetzt;
+    szTimer = setTimeout(function () {
+      if (szJetzt !== ich) return;
+      const e = GENRE[g], img = new Image();
+      ich.img = img;
+      img.className = 'szf';
+      img.style.left = e.webp_x + 'px';
+      img.style.width = 1920 - e.webp_x + 'px';
+      img.decoding = 'async';
+      img.onload = function () {
+        if (szJetzt !== ich) return;
+        requestAnimationFrame(function () { requestAnimationFrame(function () { img.classList.add('an'); }); });
+      };
+      el.szfilm.appendChild(img);
+      img.src = '../genre/' + e.datei + '.webp?v=' + genreStand;
+    }, 600);
+  }
+
   /** Poster-Wand einer Genre-Kategorie mit gezeichneter Szene. Hängt nur an der Seite, nicht am gerade geladenen Bild –
    *  sonst sprang die Wand beim Öffnen einer Filmreihe aus einer Kategorie erst tief und dann hoch (Meldung Lukas 21.11.2026). */
   function wandMitSzene(s) {
@@ -3102,12 +3151,14 @@
     if (!el.fx) return;
     const liste = ansicht === A.LISTE;
     const wand = liste && wandMitSzene(seite) && !!bgGenre;
-    const hubs = (FX[bgGenre] && FX[bgGenre].hub) || [100, 250];
+    const hubs = (GENRE[bgGenre] && GENRE[bgGenre].schub) || (FX[bgGenre] && FX[bgGenre].hub) || [100, 250];
     const hub = wand ? 'translateY(-' + (seite.akt === 0 ? hubs[0] : hubs[1]) + 'px)' : '';
     el.bgs.style.transform = hub;
     el.wand.classList.toggle('szene', liste && wandMitSzene(seite));
-    fxSetzen(liste && bgGenre ? bgGenre : null);
+    fxSetzen(liste && bgGenre && !GENRE[bgGenre] ? bgGenre : null);
     el.fx.style.transform = hub;
+    szFilmSetzen(liste && bgGenre && !P.offen && !T.offen ? bgGenre : null);
+    el.szfilm.style.transform = hub;
   }
 
   function hintergrundUrl(e) {
