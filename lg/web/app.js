@@ -6142,6 +6142,36 @@
     filmIndexLaden();
   }
 
+  // ------------------------------------------------------------------ neue Fassung von selbst übernehmen (seit 23.12.2026)
+  // Die App bleibt auf dem Fernseher oft tagelang im Speicher und liefe dann mit altem Stand weiter. Kommt sie wieder nach
+  // vorn (oder tut sich lange nichts) und liegt auf dem Pi inzwischen eine neue app.js oder app.css, lädt sie sich einmal
+  // neu – nie, während ein Film, ein Trailer oder Musik läuft oder gerade ein Auftrag aus Home Assistant kommt.
+
+  let fassung = '', tasteZuletzt = Date.now();
+
+  function fassungHolen() {
+    return Promise.all(['app.js', 'app.css'].map(function (d) {
+      return fetch(d, { method: 'HEAD', cache: 'no-store' }).then(function (r) {
+        return r.ok ? String(r.headers.get('ETag') || r.headers.get('Last-Modified') || '') : '';
+      });
+    })).then(function (l) { return l[0] && l[1] ? l.join('|') : ''; }, function () { return ''; });
+  }
+
+  function fassungPruefen() {
+    const stoert = function () { return document.hidden || P.offen || T.offen || auftragLaeuft || bereich === 'musik'; };
+    if (stoert()) return;
+    fassungHolen().then(function (f) {
+      if (!f || stoert()) return;
+      if (!fassung) fassung = f;
+      else if (f !== fassung) location.reload();
+    });
+  }
+
+  document.addEventListener('keydown', function () { tasteZuletzt = Date.now(); }, true);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) setTimeout(fassungPruefen, 2500); });
+  setInterval(function () { if (Date.now() - tasteZuletzt > 240000) fassungPruefen(); }, 600000);
+  setTimeout(fassungPruefen, 4000);        // der Stand, mit dem diese Seite läuft
+
   // ------------------------------------------------------------------ Start
 
   function start() {

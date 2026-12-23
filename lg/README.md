@@ -42,6 +42,8 @@ Wie am TCL: eine geöffnete Kategorie, Filmreihe oder „Gesehen“ ist eine Pos
 - Kategorien aus `quer` in `katalog.json` (bisher nur Horror) zeigen Kacheln im Querformat aus `/share/kino/kacheln/` (`querKarte`).
 - Die Auflösung der Datei (1080p, 720p, 576p …) steht bei jedem Film neben „DVD“ bzw. „Blu-ray“.
 - Filmreihen, von denen nur ein Film da ist, werden nicht als Sammlung gezeigt.
+- Neue Fassungen übernimmt die App von selbst (`fassungPruefen`): wieder nach vorn geholt oder lange unbenutzt und `app.js` bzw.
+  `app.css` auf dem Pi sind neuer → einmal neu laden, nie während Film, Trailer oder Musik.
 - Stand davor auf dem Pi: `app.js.bak_vor_netflixsuche_23-12-2026`, `app.css.bak_vor_netflixsuche_23-12-2026`.
 
 ## Schneller Start, kein Intro (seit 16.11.2026)
