@@ -1,0 +1,708 @@
+{
+ "hinweis": "Suchthemen für Lukas Kino (kino_katalog.py katalog). worte = deutsche Suchwörter (ä=ae), muster = TMDB-Stichwörter (englisch, regulärer Ausdruck), kat = ganze Kategorien, inhalt = Muster in der Beschreibung (nur wenn ein Film kaum Stichwörter hat)",
+ "themen": [
+  {
+   "name": "Weltraum",
+   "worte": "weltraum weltall space universum all galaxie galaxis raumschiff raumfahrt astronaut astronauten kosmos planet planeten sterne raumstation nasa mond mars",
+   "muster": "\\b(space|outer space|spacecraft|spaceship|space opera|space travel|astronaut|cosmonaut|nasa|alien planet|planet mars|galaxy|space (battle|marine|station|war|colony|mission))\\b",
+   "kat": [
+    "Space"
+   ],
+   "inhalt": "\\b(weltraum|weltall|raumschiff|raumstation|astronaut\\w*|galaxi[es]\\w*|galaxie\\w*)\\b"
+  },
+  {
+   "name": "Außerirdische",
+   "worte": "aliens alien ausserirdische ausserirdischer ausserirdisches ufo ufos invasion",
+   "muster": "\\b(alien|aliens|alien (invasion|race|life-form|contact)|extraterrestrial\\w*|ufo)\\b",
+   "kat": [],
+   "inhalt": "\\b(aliens?|außerirdisch\\w*|ufos?)\\b"
+  },
+  {
+   "name": "Weihnachten",
+   "worte": "weihnachten weihnachtsfilm weihnachtsfilme weihnachtsmann xmas christmas advent nikolaus heiligabend",
+   "muster": "\\b(christmas\\w*|santa claus|xmas|holiday season)\\b",
+   "kat": [],
+   "inhalt": "\\b(weihnacht\\w*|heiligabend)\\b"
+  },
+  {
+   "name": "Halloween",
+   "worte": "halloween",
+   "muster": "\\bhalloween\\b",
+   "kat": [],
+   "inhalt": "\\bhalloween\\b"
+  },
+  {
+   "name": "Zombies",
+   "worte": "zombie zombies untote untoter",
+   "muster": "\\b(zombie\\w*|undead)\\b",
+   "kat": [],
+   "inhalt": "\\b(zombies?|untote\\w*)\\b"
+  },
+  {
+   "name": "Vampire",
+   "worte": "vampir vampire dracula blutsauger",
+   "muster": "\\b(vampire\\w*|dracula)\\b",
+   "kat": [],
+   "inhalt": "\\b(vampir\\w*|dracula)\\b"
+  },
+  {
+   "name": "Werwölfe",
+   "worte": "werwolf werwoelfe",
+   "muster": "\\bwerewol\\w*\\b",
+   "kat": [],
+   "inhalt": "\\bwerwo\\w*|werwö\\w*\\b"
+  },
+  {
+   "name": "Hexen",
+   "worte": "hexe hexen hexer hexerei",
+   "muster": "\\b(witch\\w*)\\b",
+   "kat": [],
+   "inhalt": "\\b(hexen?|hexer\\w*)\\b"
+  },
+  {
+   "name": "Geister",
+   "worte": "geist geister gespenst gespenster spuk poltergeist geisterhaus spukhaus",
+   "muster": "\\b(ghost\\w*|haunted house|haunting|poltergeist|supernatural horror|spirit)\\b",
+   "kat": [],
+   "inhalt": "\\b(geister|gespenst\\w*|spuk\\w*|poltergeist)\\b"
+  },
+  {
+   "name": "Dämonen",
+   "worte": "daemon daemonen exorzismus exorzist teufel besessen satan okkult",
+   "muster": "\\b(demon\\w*|exorcis\\w*|possession|satanic\\w*|devil|occult)\\b",
+   "kat": [],
+   "inhalt": "\\b(dämon\\w*|exorzis\\w*|satan\\w*)\\b"
+  },
+  {
+   "name": "Monster",
+   "worte": "monster ungeheuer kreatur kreaturen bestie",
+   "muster": "\\b(monster|creature|giant monster|kaiju|beast|sea monster|yeti|bigfoot)\\b",
+   "kat": [],
+   "inhalt": "\\b(monster|ungeheuer|kreatur\\w*|bestie\\w*)\\b"
+  },
+  {
+   "name": "Drachen",
+   "worte": "drache drachen",
+   "muster": "\\bdragons?\\b",
+   "kat": [],
+   "inhalt": "\\bdrachen?\\b"
+  },
+  {
+   "name": "Dinosaurier",
+   "worte": "dinosaurier dino dinos saurier urzeit",
+   "muster": "\\b(dinosaur\\w*|prehistor\\w*)\\b",
+   "kat": [],
+   "inhalt": "\\b(dinosaurier\\w*|dinos?)\\b"
+  },
+  {
+   "name": "Haie",
+   "worte": "hai haie",
+   "muster": "\\bsharks?\\b",
+   "kat": [],
+   "inhalt": "\\b(haie?n?|weißen? hai\\w*)\\b"
+  },
+  {
+   "name": "Tiere",
+   "worte": "tier tiere",
+   "muster": "\\b(animal\\w*|pets?|zoo|wildlife)\\b",
+   "kat": [],
+   "inhalt": "\\b(tiere?n?)\\b"
+  },
+  {
+   "name": "Hunde",
+   "worte": "hund hunde welpe",
+   "muster": "\\b(dogs?|puppy|dog fight\\w*)\\b",
+   "kat": [],
+   "inhalt": "\\b(hunde?n?|welpen?)\\b"
+  },
+  {
+   "name": "Katzen",
+   "worte": "katze katzen kater",
+   "muster": "\\b(cats?|kitten)\\b",
+   "kat": [],
+   "inhalt": "\\b(katzen?|kater)\\b"
+  },
+  {
+   "name": "Pferde",
+   "worte": "pferd pferde reiten",
+   "muster": "\\b(horses?|horseback riding|equestrian)\\b",
+   "kat": [],
+   "inhalt": "\\b(pferde?n?|hengst|stute)\\b"
+  },
+  {
+   "name": "Wölfe & Bären",
+   "worte": "wolf woelfe baer baeren grizzly",
+   "muster": "\\b(wol(f|ves)|bears?|grizzly\\w*|polar bear)\\b",
+   "kat": [],
+   "inhalt": "\\b(wölfe?n?|wolf|bären?|grizzlys?)\\b"
+  },
+  {
+   "name": "Affen",
+   "worte": "affe affen gorilla schimpanse",
+   "muster": "\\b(monkey|ape|apes|gorilla|chimpanzee)\\b",
+   "kat": [],
+   "inhalt": "\\b(affen?|gorilla|schimpanse\\w*)\\b"
+  },
+  {
+   "name": "Superhelden",
+   "worte": "superheld superhelden superheldin held helden marvel dc comic comics",
+   "muster": "\\b(superhero\\w*|super power|supervillain|marvel\\w*|dc\\w*|based on comic|masked superhero)\\b",
+   "kat": [],
+   "inhalt": "\\bsuperheld\\w*\\b"
+  },
+  {
+   "name": "Agenten",
+   "worte": "agent agenten agentin spion spione spionage geheimagent geheimdienst cia fbi mi6 kgb mossad bnd undercover",
+   "muster": "\\b(spy|spies|secret agent|espionage|agent|central intelligence agency \\(cia\\)|cia|fbi\\w*|mi6|kgb|undercover\\w*|double agent|secret service|british spy|spy thriller)\\b",
+   "kat": [],
+   "inhalt": "\\b(geheimagent\\w*|spion\\w*|cia|mi6|kgb|geheimdienst\\w*)\\b"
+  },
+  {
+   "name": "Auftragskiller",
+   "worte": "killer auftragskiller profikiller attentaeter hitman",
+   "muster": "\\b(assassin\\w*|hitman|contract killer|killer)\\b",
+   "kat": [],
+   "inhalt": "\\b(auftragskiller\\w*|profikiller\\w*|killer)\\b"
+  },
+  {
+   "name": "Serienmörder",
+   "worte": "serienmoerder serienkiller frauenmoerder",
+   "muster": "\\b(serial killer|killing spree|psychopath)\\b",
+   "kat": [],
+   "inhalt": "\\b(serienmörder\\w*|serienkiller\\w*)\\b"
+  },
+  {
+   "name": "Rache",
+   "worte": "rache vergeltung selbstjustiz raecher",
+   "muster": "\\b(revenge|vengeance|vigilante\\w*)\\b",
+   "kat": [],
+   "inhalt": "\\b(rache\\w*|rächen|vergeltung)\\b"
+  },
+  {
+   "name": "Entführung",
+   "worte": "entfuehrung entfuehrt geisel geiseln geiselnahme",
+   "muster": "\\b(kidnap\\w*|hostage\\w*|abduction|child kidnapping|held hostage)\\b",
+   "kat": [],
+   "inhalt": "\\b(entführ\\w*|geisel\\w*)\\b"
+  },
+  {
+   "name": "Raubüberfall",
+   "worte": "ueberfall raub raubueberfall bankraub bankueberfall coup diebe dieb diebstahl heist",
+   "muster": "\\b(heist|bank robb\\w*|robbery|thief|thieves|theft|jewel\\w*|diamond\\w*)\\b",
+   "kat": [],
+   "inhalt": "\\b(bankraub\\w*|überfall\\w*|raubüberfall\\w*|coup|diebe?n?|diebstahl)\\b"
+  },
+  {
+   "name": "Mafia & Gangster",
+   "worte": "mafia gangster mafiosi camorra bande gang kartell drogen drogenboss drogenkartell dealer",
+   "muster": "\\b(mafia|gangster|organized crime|mobster|crime boss|yakuza|triad\\w*|gang\\w*|drug (dealer|lord|cartel|trafficking|smuggling)|cartel|bratva \\(russian mafia\\)|criminal underworld)\\b",
+   "kat": [],
+   "inhalt": "\\b(mafia\\w*|gangster\\w*|kartell\\w*|drogen\\w*|camorra)\\b"
+  },
+  {
+   "name": "Polizei",
+   "worte": "polizei polizist polizisten cop cops kommissar ermittler ermittlung detektiv kripo",
+   "muster": "\\b(police\\w*|cop|cops|detective|investigation|murder investigation|sheriff|buddy cop|criminal investigation|lapd)\\b",
+   "kat": [],
+   "inhalt": "\\b(polizei\\w*|polizist\\w*|kommissar\\w*|detektiv\\w*|ermittler\\w*|cop|cops)\\b"
+  },
+  {
+   "name": "Mord",
+   "worte": "mord moerder mordfall leiche",
+   "muster": "\\b(murder\\w*|murder mystery|whodunit)\\b",
+   "kat": [],
+   "inhalt": "\\b(mord|morde|mordfall|mörder\\w*|ermordet\\w*)\\b"
+  },
+  {
+   "name": "Gericht",
+   "worte": "gericht anwalt anwaeltin prozess richter justiz",
+   "muster": "\\b(courtroom|lawyer|trial|judge|attorney|law)\\b",
+   "kat": [],
+   "inhalt": "\\b(anwält\\w*|anwalt\\w*|richter\\w*|prozess)\\b"
+  },
+  {
+   "name": "Gefängnis",
+   "worte": "gefaengnis knast haeftling ausbruch flucht",
+   "muster": "\\b(prison\\w*|jail|prison escape|imprisonment|ex-con)\\b",
+   "kat": [],
+   "inhalt": "\\b(gefängnis\\w*|knast|häftling\\w*)\\b"
+  },
+  {
+   "name": "Krieg",
+   "worte": "krieg kriegsfilm soldat soldaten militaer armee front",
+   "muster": "\\b(war|world war (i|ii)|soldiers?|army|military\\w*|vietnam war|battle|combat|navy seal\\w*|u\\.s\\. navy\\w*|special forces|war hero)\\b",
+   "kat": [
+    "Kriegsfilme"
+   ],
+   "inhalt": "\\b(weltkrieg\\w*|soldat\\w*|kriegs\\w*|krieg)\\b"
+  },
+  {
+   "name": "Zweiter Weltkrieg",
+   "worte": "weltkrieg zweiter nazi nazis hitler holocaust ns drittes reich",
+   "muster": "\\b(world war ii|nazi\\w*|adolf hitler|holocaust\\w*|third reich|1940s)\\b",
+   "kat": [],
+   "inhalt": "\\b(zweite\\w* weltkrieg\\w*|nazis?|hitler\\w*|ns-\\w*|1945|1944|1943|1942)\\b"
+  },
+  {
+   "name": "Erster Weltkrieg",
+   "worte": "weltkrieg erster",
+   "muster": "\\b(world war i|1910s)\\b",
+   "kat": [],
+   "inhalt": "\\berste\\w* weltkrieg\\w*\\b"
+  },
+  {
+   "name": "U-Boot",
+   "worte": "u-boot uboot unterseeboot",
+   "muster": "\\bsubmarines?\\b",
+   "kat": [],
+   "inhalt": "\\bu-boot\\w*\\b"
+  },
+  {
+   "name": "Flugzeug",
+   "worte": "flugzeug flugzeuge pilot piloten fliegen jet flugzeugabsturz absturz hubschrauber",
+   "muster": "\\b(airplane\\w*|plane crash|pilot|fighter pilot|flight|aircraft|helicopter|aviation|airport)\\b",
+   "kat": [],
+   "inhalt": "\\b(flugzeug\\w*|pilot\\w*|absturz|jet)\\b"
+  },
+  {
+   "name": "Schiffe & Meer",
+   "worte": "schiff schiffe meer ozean see boot segeln titanic untergang",
+   "muster": "\\b(ships?|sea|ocean|boat\\w*|shipwreck|sailing|sailor|atlantic ocean|cruise ship|yacht)\\b",
+   "kat": [],
+   "inhalt": "\\b(schiffe?s?|ozean\\w*|meer\\w*|segel\\w*|hochsee)\\b"
+  },
+  {
+   "name": "Piraten",
+   "worte": "pirat piraten pirate freibeuter",
+   "muster": "\\b(pirates?|swashbuckler|caribbean sea)\\b",
+   "kat": [],
+   "inhalt": "\\bpirat\\w*\\b"
+  },
+  {
+   "name": "Schatzsuche",
+   "worte": "schatz schatzsuche schatzjaeger archaeologe archaeologin archaeologie grab",
+   "muster": "\\b(treasure\\w*|treasure hunt\\w*|archaeolog\\w*|archeolog\\w*|tomb)\\b",
+   "kat": [],
+   "inhalt": "\\b(schatz\\w*|schätze|archäolog\\w*|grabkammer)\\b"
+  },
+  {
+   "name": "Insel",
+   "worte": "insel inseln strand",
+   "muster": "\\b(islands?|exotic island|beach)\\b",
+   "kat": [],
+   "inhalt": "\\binseln?\\b"
+  },
+  {
+   "name": "Dschungel",
+   "worte": "dschungel urwald regenwald",
+   "muster": "\\b(jungle|rainforest)\\b",
+   "kat": [],
+   "inhalt": "\\b(dschungel\\w*|urwald|regenwald)\\b"
+  },
+  {
+   "name": "Wüste",
+   "worte": "wueste sahara",
+   "muster": "\\b(desert|sandstorm|sahara)\\b",
+   "kat": [],
+   "inhalt": "\\bwüsten?\\b"
+  },
+  {
+   "name": "Schnee & Eis",
+   "worte": "schnee eis winter arktis antarktis lawine schneesturm kaelte skifahren ski",
+   "muster": "\\b(snow\\w*|winter|blizzard|ice|arctic|antarctica|avalanche|polar bear|snow skiing|ice age)\\b",
+   "kat": [],
+   "inhalt": "\\b(schnee\\w*|arktis\\w*|antarktis|lawine\\w*|eisig\\w*|winter\\w*)\\b"
+  },
+  {
+   "name": "Berge",
+   "worte": "berg berge bergsteiger klettern everest alpen",
+   "muster": "\\b(mountains?|climbing|mountain climb\\w*|mount everest|alps|himalaya\\w*)\\b",
+   "kat": [],
+   "inhalt": "\\b(berge?n?|bergsteig\\w*|kletter\\w*|gipfel|everest)\\b"
+  },
+  {
+   "name": "Überleben",
+   "worte": "ueberleben survival wildnis gestrandet",
+   "muster": "\\b(survival\\w*|struggle for survival|stranded|wilderness|american wilderness)\\b",
+   "kat": [],
+   "inhalt": "\\b(überleben\\w*|wildnis|gestrandet\\w*)\\b"
+  },
+  {
+   "name": "Katastrophen",
+   "worte": "katastrophe katastrophenfilm katastrophenfilme erdbeben tsunami vulkan sturm tornado hurrikan meteorit asteroid flut",
+   "muster": "\\b(disaster\\w*|earthquake|tsunami|volcano\\w*|natural disaster|hurricane|meteor\\w*|asteroid|flood|storm|avalanche)\\b",
+   "kat": [],
+   "inhalt": "\\b(katastroph\\w*|erdbeben|tsunami|vulkan\\w*|asteroid\\w*|meteorit\\w*|hurrikan)\\b"
+  },
+  {
+   "name": "Endzeit",
+   "worte": "endzeit apokalypse weltuntergang postapokalypse ende der welt ueberlebende dystopie",
+   "muster": "\\b(post-apocalyptic\\w*|apocalypse|end of the world|dystopia|nuclear war|wasteland)\\b",
+   "kat": [],
+   "inhalt": "\\b(apokalyp\\w*|endzeit\\w*|weltuntergang|postapokalyp\\w*)\\b"
+  },
+  {
+   "name": "Virus & Pandemie",
+   "worte": "virus pandemie seuche epidemie infektion",
+   "muster": "\\b(virus|pandemic|epidemic|outbreak|infection|plague|disease)\\b",
+   "kat": [],
+   "inhalt": "\\b(virus|pandemie|seuche|epidemie|infizier\\w*)\\b"
+  },
+  {
+   "name": "Roboter & KI",
+   "worte": "roboter robot ki kuenstliche intelligenz ai android androiden cyborg maschinen",
+   "muster": "\\b(robots?|artificial intelligence \\(a\\.i\\.\\)|android|cyborg|giant robot|humanoid robot|computer)\\b",
+   "kat": [],
+   "inhalt": "\\b(roboter\\w*|künstliche\\w* intelligenz|androiden?|cyborg\\w*|ki)\\b"
+  },
+  {
+   "name": "Zeitreise",
+   "worte": "zeitreise zeitreisen zeitschleife zeitmaschine",
+   "muster": "\\b(time travel|time loop|time machine|time warp|time paradox)\\b",
+   "kat": [],
+   "inhalt": "\\b(zeitreise\\w*|zeitschleife\\w*|zeitmaschine)\\b"
+  },
+  {
+   "name": "Hacker & Computer",
+   "worte": "hacker hacken computer internet cyber",
+   "muster": "\\b(hack(er|ing)|computer\\w*|internet|cyber\\w*|social media|dark web|virtual reality)\\b",
+   "kat": [],
+   "inhalt": "\\b(hacker\\w*|internet\\w*|computer\\w*|darknet)\\b"
+  },
+  {
+   "name": "Videospiel",
+   "worte": "videospiel videospiele game gaming spiel",
+   "muster": "\\b(based on video game|video game|gamer|death game|game)\\b",
+   "kat": [],
+   "inhalt": "\\b(videospiel\\w*|computerspiel\\w*)\\b"
+  },
+  {
+   "name": "Autos & Rennen",
+   "worte": "auto autos rennen autorennen rennfahrer formel verfolgungsjagd motorrad biker",
+   "muster": "\\b(cars?|car (race|chase|crash)|race car driver|racing|motorcycle\\w*|motorsport|special car|street race|biker\\w*|indianapolis 500)\\b",
+   "kat": [],
+   "inhalt": "\\b(rennfahrer\\w*|autorennen|rennwagen|motorrad\\w*|biker\\w*|rennen)\\b"
+  },
+  {
+   "name": "Zug",
+   "worte": "zug bahn eisenbahn",
+   "muster": "\\b(train|railway|railroad|subway)\\b",
+   "kat": [],
+   "inhalt": "\\b(zug|züge|eisenbahn|u-bahn)\\b"
+  },
+  {
+   "name": "Roadtrip",
+   "worte": "roadtrip roadmovie reise unterwegs",
+   "muster": "\\b(road trip|road movie|travel|journey)\\b",
+   "kat": [],
+   "inhalt": "\\b(roadtrip|reise|road-trip)\\b"
+  },
+  {
+   "name": "Sport",
+   "worte": "sport sportler fussball football basketball baseball tennis schwimmen olympia trainer",
+   "muster": "\\b(sports?|football\\w*|soccer|basketball|baseball|tennis|hockey|swimming|olympic\\w*|golf|snowboard\\w*|surfing|wrestling|coach|rugby)\\b",
+   "kat": [],
+   "inhalt": "\\b(fußball\\w*|sportler\\w*|baseball\\w*|football\\w*|basketball\\w*|schwimm\\w*|olympi\\w*)\\b"
+  },
+  {
+   "name": "Boxen & Kampfsport",
+   "worte": "boxen boxer kampfsport martial arts karate kung fu kungfu mma kickboxen ninja samurai kaempfer",
+   "muster": "\\b(boxing|boxer|martial arts|kung fu|mixed martial arts \\(mma\\)|karate|muay thai|ninja\\w*|samurai|underground fight\\w*|fighter|hand to hand combat|wrestler)\\b",
+   "kat": [],
+   "inhalt": "\\b(boxer\\w*|boxen|kampfsport\\w*|kung-fu|samurai\\w*|ninja\\w*|kampfkunst\\w*)\\b"
+  },
+  {
+   "name": "Musik",
+   "worte": "musik musiker band saenger saengerin konzert rock hiphop rap dj musical",
+   "muster": "\\b(music\\w*|singer|band|concert|rock (band|star|music)|hip-?hop|rapper|dj|a cappella|pop star|songwriter|musical)\\b",
+   "kat": [],
+   "inhalt": "\\b(musiker\\w*|band|sänger\\w*|konzert\\w*|dj|rapper\\w*|song\\w*)\\b"
+  },
+  {
+   "name": "Tanzen",
+   "worte": "tanz tanzen taenzer taenzerin ballett",
+   "muster": "\\b(danc\\w*|ballet\\w*|stripper|strip club)\\b",
+   "kat": [],
+   "inhalt": "\\b(tanz\\w*|tänzer\\w*|ballett\\w*)\\b"
+  },
+  {
+   "name": "Kochen & Essen",
+   "worte": "kochen koch essen restaurant kueche",
+   "muster": "\\b(cook\\w*|chef|restaurant|food\\w*|kitchen|baking|bakery)\\b",
+   "kat": [],
+   "inhalt": "\\b(koch|köch\\w*|restaurant\\w*|küche)\\b"
+  },
+  {
+   "name": "Schule",
+   "worte": "schule schueler lehrer lehrerin klassenfahrt highschool uni studenten college",
+   "muster": "\\b(school\\w*|high school|teacher|student\\w*|college\\w*|university|sorority|professor)\\b",
+   "kat": [],
+   "inhalt": "\\b(schule\\w*|schüler\\w*|lehrer\\w*|highschool|college|studenten)\\b"
+  },
+  {
+   "name": "Teenager",
+   "worte": "teenager jugendliche jugend erwachsenwerden pubertaet",
+   "muster": "\\b(teen\\w*|coming of age|adolescen\\w*|youth|based on young adult novel|puberty)\\b",
+   "kat": [],
+   "inhalt": "\\b(teenager\\w*|jugendlich\\w*|pubertät\\w*)\\b"
+  },
+  {
+   "name": "Familie",
+   "worte": "familie eltern vater mutter kinder familienfilm geschwister",
+   "muster": "\\b(family\\w*|father\\w*|mother\\w*|parent\\w*|sibling\\w*|brother\\w*|sister\\w*|orphan)\\b",
+   "kat": [],
+   "inhalt": null
+  },
+  {
+   "name": "Kinderfilme",
+   "worte": "kinderfilm kinderfilme kinder familienfilm zeichentrick zeichentrickfilm animation animationsfilm trickfilm pixar disney",
+   "muster": "\\b(3d animation|cartoon|anthropomorphism|based on children's book)\\b",
+   "kat": [
+    "Kindheit"
+   ],
+   "inhalt": null
+  },
+  {
+   "name": "Hochzeit",
+   "worte": "hochzeit heiraten heirat braut brautpaar",
+   "muster": "\\b(wedding\\w*|bride|marriage|imminent wedding|engagement|honeymoon)\\b",
+   "kat": [],
+   "inhalt": "\\b(hochzeit\\w*|heirat\\w*|braut)\\b"
+  },
+  {
+   "name": "Liebe",
+   "worte": "liebe liebesfilm liebesfilme romantik romantisch romanze verliebt",
+   "muster": "\\b(love|romance|romcom|love affair|falling in love|love triangle|forbidden love|first kiss|soulmates)\\b",
+   "kat": [
+    "Liebesfilme"
+   ],
+   "inhalt": null
+  },
+  {
+   "name": "LGBT",
+   "worte": "lgbt schwul lesbisch queer homosexuell",
+   "muster": "\\b(lgbt\\w*|gay\\w*|lesbian\\w*|male homosexuality|transgender|queer)\\b",
+   "kat": [],
+   "inhalt": "\\b(schwul\\w*|lesbisch\\w*|homosexuell\\w*)\\b"
+  },
+  {
+   "name": "Erotik",
+   "worte": "erotik sex",
+   "muster": "\\b(erotic\\w*|sexual\\w*|seduction|bdsm|eroticism)\\b",
+   "kat": [],
+   "inhalt": "\\b(erotisch\\w*|erotik)\\b"
+  },
+  {
+   "name": "Magie",
+   "worte": "magie zauberer zauberei zaubern magisch",
+   "muster": "\\b(magic\\w*|wizard\\w*|sorcer\\w*|spell|black magic|illusionist|magician)\\b",
+   "kat": [],
+   "inhalt": "\\b(magie|magisch\\w*|zauber\\w*|magier\\w*)\\b"
+  },
+  {
+   "name": "Märchen",
+   "worte": "maerchen prinzessin prinz koenig koenigin schloss",
+   "muster": "\\b(fairy tale|princess\\w*|prince|queen|king|castle|kingdom|based on fairy tale)\\b",
+   "kat": [],
+   "inhalt": "\\b(märchen\\w*|prinz\\w*|königreich\\w*)\\b"
+  },
+  {
+   "name": "Ritter & Mittelalter",
+   "worte": "ritter mittelalter burg schwert koenig wikinger",
+   "muster": "\\b(knights?|medieval|middle ages|sword\\w*|vikings \\(norsemen\\)|viking\\w*|king arthur|crusade\\w*|sword and sorcery)\\b",
+   "kat": [],
+   "inhalt": "\\b(ritter\\w*|mittelalter\\w*|wikinger\\w*)\\b"
+  },
+  {
+   "name": "Wikinger",
+   "worte": "wikinger",
+   "muster": "\\bviking\\w*\\b",
+   "kat": [],
+   "inhalt": "\\bwikinger\\w*\\b"
+  },
+  {
+   "name": "Antike",
+   "worte": "antike roemer rom griechen griechenland gladiator aegypten pharao mumie",
+   "muster": "\\b(ancient (rome|egypt|greece|world)|roman empire|gladiator|egypt\\w*|pharaoh|mummy|greek mythology|norse mythology)\\b",
+   "kat": [],
+   "inhalt": "\\b(römer\\w*|gladiator\\w*|ägypt\\w*|pharao\\w*|antike\\w*|mumien?)\\b"
+  },
+  {
+   "name": "Bibel & Glaube",
+   "worte": "bibel religion gott kirche jesus priester glaube",
+   "muster": "\\b(bible|biblical\\w*|religio\\w*|god|church|priest|pastor|faith|christian\\w*|nun)\\b",
+   "kat": [],
+   "inhalt": "\\b(bibel\\w*|gott|kirche\\w*|priester\\w*|glauben?)\\b"
+  },
+  {
+   "name": "Cowboys",
+   "worte": "cowboy cowboys western indianer wilder westen revolverheld",
+   "muster": "\\b(cowboy|western|wild west|gunslinger|native american|apache nation|outlaw|sheriff)\\b",
+   "kat": [
+    "Western"
+   ],
+   "inhalt": "\\b(cowboy\\w*|wilden? westen|indianer\\w*|revolverheld\\w*|kopfgeldjäger\\w*)\\b"
+  },
+  {
+   "name": "Wahre Begebenheit",
+   "worte": "wahre begebenheit wahre geschichte wahr begebenheiten biografie biographie biopic",
+   "muster": "\\b(based on true story|biograph\\w*|historical drama|based on memoir\\w*)\\b",
+   "kat": [],
+   "inhalt": "\\b(wahren? (begebenheit\\w*|geschichte|ereignis\\w*))\\b"
+  },
+  {
+   "name": "Dokumentation",
+   "worte": "doku dokumentation dokumentarfilm dokus",
+   "muster": "\\b(documentary\\w*|nature documentary)\\b",
+   "kat": [],
+   "inhalt": "\\b(dokumentar\\w*|dokumentation)\\b"
+  },
+  {
+   "name": "Parodie & Satire",
+   "worte": "parodie satire schwarzer humor",
+   "muster": "\\b(parody|satire|dark comedy|satirical|spoof|black comedy)\\b",
+   "kat": [],
+   "inhalt": "\\b(satire|parodie|satirisch\\w*)\\b"
+  },
+  {
+   "name": "Politik",
+   "worte": "politik praesident weisses haus regierung wahl",
+   "muster": "\\b(politic\\w*|usa president|the white house|government\\w*|election|senate|president)\\b",
+   "kat": [],
+   "inhalt": "\\b(präsident\\w*|weiße\\w* haus\\w*|regierung\\w*|politik\\w*)\\b"
+  },
+  {
+   "name": "Geld & Börse",
+   "worte": "boerse geld bank banker wall street finanzkrise millionaer reich",
+   "muster": "\\b(wall street|stock\\w*|money|banking|financial\\w*|billionaire|millionaire|capitalism|cryptocurrency)\\b",
+   "kat": [],
+   "inhalt": "\\b(börse\\w*|wall street|finanz\\w*|milliardär\\w*|millionär\\w*|kryptowährung\\w*)\\b"
+  },
+  {
+   "name": "Casino",
+   "worte": "casino gluecksspiel poker las vegas",
+   "muster": "\\b(casino|gambling|poker|las vegas)\\b",
+   "kat": [],
+   "inhalt": "\\b(casinos?|las vegas|glücksspiel\\w*|poker\\w*)\\b"
+  },
+  {
+   "name": "Journalismus",
+   "worte": "journalist journalistin zeitung reporter",
+   "muster": "\\b(journalis\\w*|reporter|newspaper)\\b",
+   "kat": [],
+   "inhalt": "\\b(journalist\\w*|reporter\\w*|zeitung)\\b"
+  },
+  {
+   "name": "Arzt & Krankheit",
+   "worte": "arzt aerztin krankenhaus krankheit krebs psychiatrie",
+   "muster": "\\b(doctor|hospital|cancer|terminal illness|mental illness|surgeon|disease|coma|psychiatr\\w*|dementia|alzheimer\\w*)\\b",
+   "kat": [],
+   "inhalt": "\\b(krebs\\w*|krankenhaus|krankheit|ärzt\\w*|arzt|alzheimer|psychiatrie)\\b"
+  },
+  {
+   "name": "Paris & Frankreich",
+   "worte": "paris frankreich franzoesisch",
+   "muster": "\\b(paris, france|france|french\\w*)\\b",
+   "kat": [],
+   "inhalt": "\\b(paris\\w*|frankreich\\w*)\\b"
+  },
+  {
+   "name": "London & England",
+   "worte": "london england britisch grossbritannien",
+   "muster": "\\b(london, england|england|united kingdom)\\b",
+   "kat": [],
+   "inhalt": "\\b(london\\w*|england)\\b"
+  },
+  {
+   "name": "New York",
+   "worte": "new york manhattan brooklyn",
+   "muster": "\\b(new york city|manhattan\\w*|brooklyn\\w*)\\b",
+   "kat": [],
+   "inhalt": "\\b(new york\\w*|manhattan|brooklyn)\\b"
+  },
+  {
+   "name": "Deutschland",
+   "worte": "deutschland deutsch berlin hamburg muenchen bayern bayerisch",
+   "muster": "\\b(germany|berlin\\w*|hamburg\\w*|munich\\w*|bavaria\\w*|german\\w*)\\b",
+   "kat": [],
+   "inhalt": "\\b(berlin\\w*|münchen\\w*|hamburg\\w*|bayern|bayerisch\\w*|niederkaltenkirchen|ddr)\\b"
+  },
+  {
+   "name": "DDR",
+   "worte": "ddr ostdeutschland mauer stasi",
+   "muster": "\\b(east germany|berlin wall|stasi|gdr)\\b",
+   "kat": [],
+   "inhalt": "\\b(ddr|stasi|ost-berlin\\w*|mauerfall)\\b"
+  },
+  {
+   "name": "Kalter Krieg",
+   "worte": "kalter krieg sowjetunion",
+   "muster": "\\b(cold war|soviet union\\w*|kgb)\\b",
+   "kat": [],
+   "inhalt": "\\b(kalte\\w* krieg\\w*|sowjet\\w*)\\b"
+  },
+  {
+   "name": "Clowns",
+   "worte": "clown clowns zirkus",
+   "muster": "\\b(clown\\w*|circus|carnival)\\b",
+   "kat": [],
+   "inhalt": "\\b(clown\\w*|zirkus)\\b"
+  },
+  {
+   "name": "Slasher",
+   "worte": "slasher blutig splatter gore",
+   "muster": "\\b(slasher|gore|splatter|body horror|cannibal\\w*)\\b",
+   "kat": [],
+   "inhalt": "\\b(kannibal\\w*)\\b"
+  },
+  {
+   "name": "Kinderspielzeug",
+   "worte": "spielzeug lego puppe puppen",
+   "muster": "\\b(toys?|lego|dolls?|toy comes to life)\\b",
+   "kat": [],
+   "inhalt": "\\b(spielzeug\\w*|puppen?|lego)\\b"
+  },
+  {
+   "name": "Götter & Mythen",
+   "worte": "goetter mythologie zeus thor odin herkules",
+   "muster": "\\b(norse mythology|greek mythology|mythology|gods?|based on myths\\w*|demigod)\\b",
+   "kat": [],
+   "inhalt": "\\b(götter\\w*|zeus|odin|halbgott|mythologie)\\b"
+  },
+  {
+   "name": "Mutanten",
+   "worte": "mutant mutanten",
+   "muster": "\\b(mutants?|mutation)\\b",
+   "kat": [],
+   "inhalt": "\\bmutant\\w*\\b"
+  },
+  {
+   "name": "Klone & Experimente",
+   "worte": "klon klone experiment experimente labor wissenschaftler",
+   "muster": "\\b(clon\\w*|human clone|genetic\\w*|experiment\\w*|laboratory|scientist|mad scientist|human experimentation)\\b",
+   "kat": [],
+   "inhalt": "\\b(klone?n?|experiment\\w*|labor|wissenschaftler\\w*)\\b"
+  },
+  {
+   "name": "Bunker",
+   "worte": "bunker",
+   "muster": "\\bbunker\\b",
+   "kat": [],
+   "inhalt": "\\bbunker\\w*\\b"
+  },
+  {
+   "name": "Scharfschütze",
+   "worte": "scharfschuetze sniper",
+   "muster": "\\bsniper\\b",
+   "kat": [],
+   "inhalt": "\\bscharfschütz\\w*\\b"
+  },
+  {
+   "name": "Sekte",
+   "worte": "sekte sekten kult",
+   "muster": "\\b(cult|sect|satanic cult)\\b",
+   "kat": [],
+   "inhalt": "\\bsekten?\\b"
+  }
+ ]
+}
