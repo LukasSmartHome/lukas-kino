@@ -196,12 +196,15 @@ final class Suche {
         }
     }
 
+    /** Beugung am Wortende. Nur diese – „weltr“ ist der Anfang von Weltraum und nicht „Welt“ mit Endung. */
+    private static final Set<String> ENDUNG = new HashSet<>(Arrays.asList("e", "n", "s", "en", "er", "es", "em"));
+
     /** Passt das Wort zu einem Thema? Ganz genau (auch gebeugt: „Hunden“) = 2, Wortanfang = 1, sonst 0. */
     private static int themaPasst(Thema t, String w) {
         int best = 0;
         for (String s : t.worte) {
             if (s.equals(w)) return 2;
-            if (w.length() >= 4 && s.length() >= 4 && w.startsWith(s) && w.length() - s.length() <= 2) best = 2;
+            if (w.length() >= 4 && s.length() >= 4 && w.startsWith(s) && ENDUNG.contains(w.substring(s.length()))) best = 2;
             else if (w.length() >= 3 && s.startsWith(w)) best = Math.max(best, s.length() - w.length() <= 2 && w.length() >= 4 ? 2 : 1);
         }
         return best;

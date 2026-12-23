@@ -3,7 +3,7 @@
  "themen": [
   {
    "name": "Weltraum",
-   "worte": "weltraum weltall space universum all galaxie galaxis raumschiff raumfahrt astronaut astronauten kosmos planet planeten sterne raumstation nasa mond mars",
+   "worte": "weltraum weltall space universum galaxie galaxis raumschiff raumfahrt astronaut astronauten kosmos planet planeten sterne raumstation nasa mond mars",
    "muster": "\\b(space|outer space|spacecraft|spaceship|space opera|space travel|astronaut|cosmonaut|nasa|alien planet|planet mars|galaxy|space (battle|marine|station|war|colony|mission))\\b",
    "kat": [
     "Space"
@@ -364,7 +364,7 @@
   },
   {
    "name": "Endzeit",
-   "worte": "endzeit apokalypse weltuntergang postapokalypse ende der welt ueberlebende dystopie",
+   "worte": "endzeit apokalypse weltuntergang postapokalypse weltende ueberlebende dystopie",
    "muster": "\\b(post-apocalyptic\\w*|apocalypse|end of the world|dystopia|nuclear war|wasteland)\\b",
    "kat": [],
    "inhalt": "\\b(apokalyp\\w*|endzeit\\w*|weltuntergang|postapokalyp\\w*)\\b"
@@ -594,7 +594,7 @@
   },
   {
    "name": "Politik",
-   "worte": "politik praesident weisses haus regierung wahl",
+   "worte": "politik praesident weisses regierung wahl",
    "muster": "\\b(politic\\w*|usa president|the white house|government\\w*|election|senate|president)\\b",
    "kat": [],
    "inhalt": "\\b(präsident\\w*|weiße\\w* haus\\w*|regierung\\w*|politik\\w*)\\b"

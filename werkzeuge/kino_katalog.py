@@ -284,7 +284,7 @@ def befehl_katalog(still=False):
             d["q"] = int(os.path.getmtime(q))
         daten[e["Id"]] = d
     kp_out = {"stand": time.strftime("%Y-%m-%d %H:%M"), "hinweis": "kino_katalog.py katalog", "kategorien": KATEGORIEN,
-              "quer": KACHEL_KATEGORIEN, "themen": [{"n": th["name"], "w": norm(th["worte"]).split()} for th in themen], "leute": leute, "filme": daten}
+              "quer": KACHEL_KATEGORIEN, "themen": [{"n": th["name"], "w": [w for w in norm(th["worte"]).split() if len(w) > 1 and w not in ("der", "die", "das", "des", "und")]} for th in themen], "leute": leute, "filme": daten}
     tmp = KATALOG + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(kp_out, f, ensure_ascii=False, separators=(",", ":"))

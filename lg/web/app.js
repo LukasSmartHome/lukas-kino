@@ -482,12 +482,14 @@
     // ---------------- Suchen
 
     /** Passt das Wort zu einem Thema? Ganz genau (auch gebeugt: „Hunden“) = 2, Wortanfang = 1, sonst 0. */
+    // Beugung am Wortende. Nur diese – „weltr“ ist der Anfang von Weltraum und nicht „Welt“ mit Endung.
+    const ENDUNG = ' e n s en er es em ';
     function themaPasst(t, w) {
       let best = 0;
       for (let i = 0; i < t.w.length; i++) {
         const s = t.w[i];
         if (s === w) return 2;
-        if (w.length >= 4 && s.length >= 4 && w.indexOf(s) === 0 && w.length - s.length <= 2) best = 2;
+        if (w.length >= 4 && s.length >= 4 && w.indexOf(s) === 0 && ENDUNG.indexOf(' ' + w.slice(s.length) + ' ') >= 0) best = 2;
         else if (w.length >= 3 && s.indexOf(w) === 0) best = Math.max(best, s.length - w.length <= 2 && w.length >= 4 ? 2 : 1);
       }
       return best;
