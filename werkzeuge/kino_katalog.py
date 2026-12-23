@@ -393,6 +393,17 @@ def _holen(pfad, key):
         return r.read()
 
 
+def logo_art(lo):
+    """Wie ein Logo auf dunklem Grund lesbar wird: "" (passt so), "weiss" (dunkel und einfarbig: ganz weiß) oder "schein" (dunkel mit
+    hellen oder bunten Teilen, z. B. Jurassic World – ganz weiß wäre nur ein weißer Klecks). Gleiche Idee wie Logo.java am TCL."""
+    h = lo.convert("RGB").convert("L").histogram(lo.getchannel("A").point(lambda q: 255 if q > 100 else 0))
+    n = sum(h) or 1
+    mittel, lesbar = sum(i * z for i, z in enumerate(h)) / n, sum(h[70:]) / n
+    if lesbar < 0.06:
+        return "weiss"
+    return "schein" if mittel < 88 and lesbar < 0.62 else ""
+
+
 def kachel_bauen(bild, logo, titel, fokus=(0.5, 0.38), zoom=1.0, hell=1.0, weiss=False):
     """Szenenbild auf 640x360 zuschneiden, unten weich abdunkeln, Logo unten mittig immer in dieselbe Fläche setzen."""
     from PIL import Image, ImageDraw, ImageFilter, ImageEnhance
@@ -424,15 +435,19 @@ def kachel_bauen(bild, logo, titel, fokus=(0.5, 0.38), zoom=1.0, hell=1.0, weiss
         ziel = 26500.0
         f = min(LB / lo.width, LH / lo.height, (ziel / (lo.width * lo.height)) ** 0.5)
         lo = lo.resize((max(1, round(lo.width * f)), max(1, round(lo.height * f))), Image.LANCZOS)
-        g = lo.convert("RGB").convert("L").tobytes()
         a = lo.getchannel("A")
-        ab = a.tobytes()
-        n = sum(1 for q in ab if q > 100) or 1
-        hell_l = sum(p for p, q in zip(g, ab) if q > 100) / n
-        if hell_l < 88 or weiss:                         # dunkles Logo auf dunklem Grund (oder so gewünscht): weiß färben
+        art = "weiss" if weiss else logo_art(lo)
+        if art == "weiss":
             hell_lo = Image.new("RGBA", lo.size, (255, 255, 255, 0))
             hell_lo.putalpha(a)
             lo = hell_lo
+        elif art == "schein":
+            schein = Image.new("L", (KB, KH), 0)
+            schein.paste(a, (MX - lo.width // 2, MY - lo.height // 2))
+            for r, st in ((9, 0.42), (2.2, 0.8)):
+                hof = Image.new("RGBA", (KB, KH), (255, 255, 255, 0))
+                hof.putalpha(schein.filter(ImageFilter.GaussianBlur(r)).point(lambda q: int(q * st)))
+                ebene.alpha_composite(hof)
         ebene.alpha_composite(lo, (MX - lo.width // 2, MY - lo.height // 2))
     else:
         zeilen, groesse = None, 46
