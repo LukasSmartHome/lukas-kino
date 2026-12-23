@@ -307,7 +307,7 @@ def _holen(pfad, key):
 
 def kachel_bauen(bild, logo, titel, fokus=(0.5, 0.38), zoom=1.0, hell=1.0):
     """Szenenbild auf 640x360 zuschneiden, unten weich abdunkeln, Logo unten mittig immer in dieselbe Fläche setzen."""
-    from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageEnhance, ImageChops
+    from PIL import Image, ImageDraw, ImageFilter, ImageEnhance
     im = bild.convert("RGB")
     z = max(KB / im.width, KH / im.height) * max(1.0, zoom)
     b, h = max(KB, round(im.width * z)), max(KH, round(im.height * z))
@@ -338,7 +338,6 @@ def kachel_bauen(bild, logo, titel, fokus=(0.5, 0.38), zoom=1.0, hell=1.0):
         lo = lo.resize((max(1, round(lo.width * f)), max(1, round(lo.height * f))), Image.LANCZOS)
         g = lo.convert("RGB").convert("L")
         a = lo.getchannel("A")
-        st = [(w, i) for i, w in enumerate(ImageChops.multiply(g, a.point(lambda q: 1 if q > 100 else 0)).histogram())]
         n = sum(1 for q in a.getdata() if q > 100) or 1
         hell_l = sum(p for p, q in zip(g.getdata(), a.getdata()) if q > 100) / n
         if hell_l < 88:                                  # dunkles Logo auf dunklem Grund: weiß färben
@@ -376,10 +375,16 @@ def kachel_bauen(bild, logo, titel, fokus=(0.5, 0.38), zoom=1.0, hell=1.0):
 
 
 def _schrift(g):
+    """Inter Tight fett – die Schrift der Oberfläche (liegt bei der LG-Version auf dem Pi)."""
     from PIL import ImageFont
-    for p in (os.path.join(kp.WERK, "kachel_schrift.ttf"), "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"):
-        if os.path.exists(p):
-            return ImageFont.truetype(p, g)
+    p = "/share/kino/web/fonts/InterTight.ttf"
+    if os.path.exists(p):
+        f = ImageFont.truetype(p, g)
+        try:
+            f.set_variation_by_axes([800])
+        except Exception:
+            pass
+        return f
     return ImageFont.load_default(g)
 
 
