@@ -14,7 +14,7 @@
 #                            (eigene Liste > KinoCheck deutsch > Jellyfin deutsch > KinoCheck englisch > Jellyfin),
 #                            jeder Kandidat wird per YouTube-oEmbed geprüft (gibt es ihn, darf man ihn einbetten?) und
 #                            seit 23.12.2026 auf seine gesprochene Sprache: deutsch gewinnt immer, erst sonst Englisch.
-#                            --pruefen: alle ohne geprüften Ton auf einmal (dauert ca. 10 Minuten).
+#                            --pruefen: alle ohne geprüften Ton auf einmal (langsam, damit YouTube nicht bremst).
 #                            Ohne --alle nur Filme, die noch nicht in der Liste stehen oder ohne Trailer älter als 7 Tage.
 #   kategorien [--los]       Sammlungen in Jellyfin nach kategorien.json (Genres plus Ausnahmen je Film) abgleichen.
 #                            Ohne --los nur anzeigen, was sich ändern würde.
@@ -24,9 +24,8 @@
 #   luecken [--los]          fehlende Beschreibungen, Hintergründe und Poster (statt Standbild) von TMDB/Fanart nachziehen
 #   taeglich                 alles für den täglichen Lauf (Trailer, Kategorien, Qualität, Filmreihen, Lücken, Logos,
 #                            nur neue Vorschaubilder)
-#   auto                     trailer (höchstens 60 neue Filme je Lauf) und kategorien --los (für den Sensor, kurze Ausgabe)
+#   auto                     trailer (höchstens 30 Filme je Lauf) und kategorien --los (für den Sensor, kurze Ausgabe)
 import gzip, json, os, re, sys, time, unicodedata, urllib.request, urllib.parse, urllib.error
-from concurrent.futures import ThreadPoolExecutor
 
 S = "http://192.168.178.44:8096"
 C = "/config" if os.path.isdir("/config/.storage") else "/homeassistant"
@@ -161,6 +160,30 @@ YT_KOPF = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KH
            "Accept-Language": "de-DE,de;q=0.9", "Accept-Encoding": "gzip", "Cookie": "SOCS=CAI; CONSENT=YES+1"}
 
 
+class Gebremst(Exception):
+    """YouTube sagt „zu viele Anfragen“ (429). Dann ist für diesen Lauf Schluss – der nächste macht weiter."""
+
+
+YT_PAUSE = 7.0            # Sekunden zwischen zwei YouTube-Seiten (nach ca. 200 schnellen Abrufen kam am 23.12.2026 die 429)
+_yt_zuletzt = [0.0]
+
+
+def yt_seite(url, timeout=25):
+    """Eine YouTube-Seite lesen, mit Abstand. 429 → Gebremst."""
+    warten = _yt_zuletzt[0] + YT_PAUSE - time.time()
+    if warten > 0:
+        time.sleep(warten)
+    _yt_zuletzt[0] = time.time()
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=YT_KOPF), timeout=timeout) as r:
+            d = r.read()
+            return (gzip.decompress(d) if r.headers.get("Content-Encoding") == "gzip" else d).decode("utf-8", "replace")
+    except urllib.error.HTTPError as ex:
+        if ex.code == 429:
+            raise Gebremst("YouTube bremst (429)")
+        raise
+
+
 def yt_ton(yt, merker):
     """Welche Sprache wird in dem Video gesprochen? Laut den automatischen Untertiteln von YouTube („de“, „en“ …).
     "" = unklar (nur Musik, keine Untertitel), None = Video weg oder Seite nicht lesbar. Seit 23.12.2026: der Titel allein
@@ -168,10 +191,9 @@ def yt_ton(yt, merker):
     if yt in merker:
         return merker[yt]
     try:
-        req = urllib.request.Request("https://www.youtube.com/watch?hl=de&gl=DE&v=" + yt, headers=YT_KOPF)
-        with urllib.request.urlopen(req, timeout=25) as r:
-            d = r.read()
-            h = (gzip.decompress(d) if r.headers.get("Content-Encoding") == "gzip" else d).decode("utf-8", "replace")
+        h = yt_seite("https://www.youtube.com/watch?hl=de&gl=DE&v=" + yt)
+    except Gebremst:
+        raise
     except Exception:
         return None            # nicht merken: vielleicht nur kurz keine Verbindung
     st = re.search(r'"playabilityStatus":\{"status":"([A-Z_]+)"', h)
@@ -229,12 +251,10 @@ NICHT_TRAILER = re.compile(r"reaction|review|kritik|explained|breakdown|fan ?mad
 
 def yt_suche(suche):
     """YouTube-Suche ohne Schlüssel (Ergebnisseite lesen). Liste {yt, t, sek}."""
-    url = "https://www.youtube.com/results?" + q(search_query=suche, hl="de", gl="DE")
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36",
-                                               "Accept-Language": "de-DE,de;q=0.9", "Cookie": "SOCS=CAI; CONSENT=YES+1"})
     try:
-        with urllib.request.urlopen(req, timeout=20) as r:
-            html = r.read().decode("utf-8", "replace")
+        html = yt_seite("https://www.youtube.com/results?" + q(search_query=suche, hl="de", gl="DE"))
+    except Gebremst:
+        raise
     except Exception:
         return []
     out = []
@@ -251,11 +271,16 @@ def yt_suche(suche):
     return out
 
 
-def youtube_kandidaten(e):
+def youtube_kandidaten(e, nur_deutsch=False):
     namen = [x for x in [e.get("Name"), e.get("OriginalTitle")] if x]
     jahr = e.get("ProductionYear") or ""
     l, gesehen = [], set()
-    for suche, spr in [("{} {} Trailer Deutsch".format(namen[0], jahr), "de"), ("{} {} official trailer".format(namen[-1], jahr), "en")]:
+    fragen = [("{} {} Trailer Deutsch".format(namen[0], jahr), "de")]
+    if len(namen) > 1 and normal(namen[1]) != normal(namen[0]):
+        fragen.append(("{} {} Trailer Deutsch German".format(namen[1], jahr), "de"))      # „The Forger“ statt „Der Auftrag“
+    if nur_deutsch is False:
+        fragen.append(("{} {} official trailer".format(namen[-1], jahr), "en"))
+    for suche, spr in fragen:
         for v in yt_suche(suche)[:10]:
             t = v["t"]
             nt = normal(t)
@@ -304,9 +329,7 @@ def kandidaten(e, eigen):
     if tmdb:
         l.extend(kinocheck(tmdb, "en"))
     l.extend(x for x in jf if x["spr"] != "de")
-    if not [x for x in l if x.get("yt")]:
-        l.extend(youtube_kandidaten(e))
-    return l
+    return l          # die YouTube-Suche kommt erst dazu, wenn hier nichts Deutsches dabei ist (_trailer_suchen)
 
 
 def rang(k, i):
@@ -315,6 +338,12 @@ def rang(k, i):
         return (0, i)
     unter = 1 if UNTERTITEL.search(k.get("t") or "") else 0
     return (1 + unter * 2 + (0 if k.get("spr") == "de" else 1), i)
+
+
+def sicher_deutsch(k):
+    """Deutsch ohne Nachsehen: KinoCheck nennt die Sprache selbst, und „Trailer German Deutsch“ im Titel stimmt immer."""
+    t = k.get("t") or ""
+    return not UNTERTITEL.search(t) and ((k.get("q") == "KinoCheck" and k.get("spr") == "de") or bool(DEUTSCH_SICHER.search(t)))
 
 
 def _trailer_suchen(e, eigen, merker, toene):
@@ -339,17 +368,20 @@ def _trailer_suchen(e, eigen, merker, toene):
             if yt_pruefen(yt, merker) is False:
                 continue
             n += 1
+            if sicher_deutsch(k):
+                return dict(k, ton="de")
             ton = yt_ton(yt, toene)
-            unter = UNTERTITEL.search(k.get("t") or "")
-            if ton == "de" or (ton == "" and k.get("spr") == "de" and DEUTSCH_SICHER.search(k.get("t") or "") and not unter):
+            if ton == "de":
                 return dict(k, ton="de")
             if ersatz is None and ton is not None:
                 ersatz = dict(k, ton=ton or "?")
         return None
 
-    bester = durch(l, 8)
+    # was sicher deutsch ist, zuerst – dafür braucht es keine YouTube-Seite
+    bester = durch([k for k in l if k.get("fest") or sicher_deutsch(k)], 6) or durch(l, 4)
     if not bester:
-        bester = durch(youtube_kandidaten(e), 6)
+        weitere = youtube_kandidaten(e, nur_deutsch=ersatz is not None)
+        bester = durch([k for k in weitere if sicher_deutsch(k)], 4) or durch(weitere, 3)
     return bester or ersatz
 
 
@@ -362,7 +394,7 @@ def befehl_trailer(alle=False, still=False, ohne_neu=False, suche_neu=False, max
     filme = filme_holen(key, user)
     eigen = lesen(TRAILER_EIGEN)
     alt = lesen(TRAILER_ZIEL).get("filme") or {}
-    merker, toene, neu, gezaehlt = {}, {}, {}, {"neu": 0, "ohne": 0, "geprueft": 0}
+    merker, toene, neu, weg, gezaehlt = {}, {}, {}, set(), {"neu": 0, "ohne": 0, "geprueft": 0}
     jetzt = int(time.time())
     dran = []
     for e in filme:
@@ -372,6 +404,8 @@ def befehl_trailer(alle=False, still=False, ohne_neu=False, suche_neu=False, max
         gleich = a and (str(a.get("tmdb") or tm) == tm) and (a.get("tmdb") or a.get("name") == e.get("Name"))
         if a and gleich and not alle and not fest:
             alter = jetzt - a.get("z", 0)
+            if a.get("yt") and not a.get("ton") and sicher_deutsch(a):
+                a["ton"] = "de"
             if a.get("ton") == "de" or (a.get("yt") and a.get("ton") and alter < 14 * 86400 and not suche_neu):
                 neu[e["Id"]] = a
                 continue
@@ -390,18 +424,17 @@ def befehl_trailer(alle=False, still=False, ohne_neu=False, suche_neu=False, max
         a = alt.get(e["Id"]) or {}
         tm = str((e.get("ProviderIds") or {}).get("Tmdb", ""))
         gleich = a.get("yt") and (str(a.get("tmdb") or tm) == tm) and (a.get("tmdb") or a.get("name") == e.get("Name"))
-        try:
-            if gleich and not alle and not a.get("ton") and not eigen.get(e["Id"]) and not eigen.get("tmdb:" + tm):
-                ton = yt_ton(a["yt"], toene)            # der bisherige ist schon deutsch? Dann bleibt er
-                if ton == "de" or (ton == "" and DEUTSCH_SICHER.search(a.get("t") or "") and not UNTERTITEL.search(a.get("t") or "")):
-                    return e, dict(a, ton="de", spr="de", tmdb=tm)
-            b = _trailer_suchen(e, eigen, merker, toene)
-        except Exception as ex:
-            return e, ("fehler", str(ex)[:80])
+        if gleich and not alle and not a.get("ton") and not eigen.get(e["Id"]) and not eigen.get("tmdb:" + tm):
+            ton = yt_ton(a["yt"], toene)
+            if ton == "de":                               # der bisherige ist schon deutsch? Dann bleibt er
+                return dict(a, ton="de", spr="de", tmdb=tm)
+            if ton is None:
+                weg.add(e["Id"])                          # Video gibt es nicht mehr
+        b = _trailer_suchen(e, eigen, merker, toene)
         if b and b.get("yt"):
-            return e, {"yt": b["yt"], "t": b.get("t", ""), "q": b["q"], "spr": "de" if b.get("ton") == "de" else "en", "ton": b.get("ton", "?"),
-                       "name": e.get("Name"), "tmdb": tm, "z": jetzt}
-        return e, {"yt": "", "keiner": True, "name": e.get("Name"), "j": e.get("ProductionYear"), "tmdb": tm, "z": jetzt}
+            return {"yt": b["yt"], "t": b.get("t", ""), "q": b["q"], "spr": "de" if b.get("ton") == "de" else "en", "ton": b.get("ton", "?"),
+                    "name": e.get("Name"), "tmdb": tm, "z": jetzt}
+        return {"yt": "", "keiner": True, "name": e.get("Name"), "j": e.get("ProductionYear"), "tmdb": tm, "z": jetzt}
 
     def sichern():
         ohne = sorted([v.get("name") or k for k, v in neu.items() if not v.get("yt")])
@@ -410,24 +443,28 @@ def befehl_trailer(alle=False, still=False, ohne_neu=False, suche_neu=False, max
                                  "nicht_deutsch": fremd})
         return ohne, fremd
 
-    with ThreadPoolExecutor(2) as ex:
-        for e, r in ex.map(eins, dran):
-            gezaehlt["geprueft"] += 1
-            if isinstance(r, tuple):
-                if not still:
-                    print("  Fehler {}: {}".format(e.get("Name"), r[1]), flush=True)
-                continue
-            a = alt.get(e["Id"]) or {}
-            if not r.get("yt") and a.get("yt") and a.get("name") == e.get("Name"):
-                r = dict(a, ton="?", tmdb=r["tmdb"], z=jetzt)      # nichts gefunden (vielleicht YouTube kurz weg): der alte bleibt
-            neu[e["Id"]] = r
-            if r.get("yt") != a.get("yt"):
-                gezaehlt["neu"] += 1
-                if not still:
-                    print("  {} [{}] -> {} ({}, {}) {}".format(e.get("Name"), a.get("ton") or a.get("spr") or "-", r.get("yt") or "keiner", r.get("ton"),
-                                                             r.get("q"), (r.get("t") or "")[:70]), flush=True)
-            if gezaehlt["geprueft"] % 40 == 0:
-                sichern()
+    for e in dran:
+        try:
+            r = eins(e)
+        except Gebremst as ex:
+            print("  angehalten: {} – der nächste Lauf macht weiter ({} offen)".format(ex, len(dran) - gezaehlt["geprueft"])) if not still else None
+            break
+        except Exception as ex:
+            if not still:
+                print("  Fehler {}: {}".format(e.get("Name"), str(ex)[:80]), flush=True)
+            continue
+        gezaehlt["geprueft"] += 1
+        a = alt.get(e["Id"]) or {}
+        if a.get("yt") and a.get("name") == e.get("Name") and r.get("ton") != "de" and e["Id"] not in weg:
+            r = dict(a, ton=r.get("ton") or "?", tmdb=r["tmdb"], z=jetzt)      # nichts Deutsches gefunden: der alte bleibt
+        neu[e["Id"]] = r
+        if r.get("yt") != a.get("yt"):
+            gezaehlt["neu"] += 1
+            if not still:
+                print("  {} [{}] -> {} ({}, {}) {}".format(e.get("Name"), a.get("ton") or a.get("spr") or "-", r.get("yt") or "keiner", r.get("ton"),
+                                                         r.get("q"), (r.get("t") or "")[:70]), flush=True)
+        if gezaehlt["geprueft"] % 5 == 0:
+            sichern()
     ohne, fremd = sichern()
     if not still:
         print("Filme {}, geprüft {}, geändert {}, mit deutschem Trailer {}, andere Sprache {}, ohne {}".format(
@@ -1077,7 +1114,7 @@ if __name__ == "__main__":
         stand_pfad = os.path.join(WERK, "kino_pflege_stand.txt")
         teile = []
         try:
-            teile.append("{} ohne Trailer".format(befehl_trailer(still=True, max_neu=60)))
+            teile.append("{} ohne Trailer".format(befehl_trailer(still=True, max_neu=30)))
             d, w = befehl_kategorien(los=True, still=True)
             teile.append("Kategorien +{} -{}".format(d, w))
             # die drei neuen Schritte (21.11.2026) dürfen den restlichen Lauf nie aufhalten
@@ -1115,7 +1152,7 @@ if __name__ == "__main__":
     elif a[0] == "auto":
         # für den Sensor: kurze Zeile, Fehler als „fehler: …“
         try:
-            o = befehl_trailer(still=True, max_neu=60)
+            o = befehl_trailer(still=True, max_neu=30)
             d, w = befehl_kategorien(los=True, still=True)
             print("ok {} ohne Trailer, Kategorien +{} -{}".format(o, d, w))
         except SystemExit as ex:
