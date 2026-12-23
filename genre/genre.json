@@ -1,0 +1,134 @@
+{
+ "stand": "2026-12-23a",
+ "hinweis": "Bilder und Videos von Lukas (ChatGPT), gebaut mit werkzeuge/genre_kunst/genre_medien.py. schub = Versatz nach oben in der geoeffneten Kategorie: erste Zeile, weiter unten. webp_x = linke Kante des bewegten Teils.",
+ "kategorien": {
+  "Action": {
+   "datei": "action",
+   "schub": [
+    40,
+    150
+   ],
+   "webp_x": 921
+  },
+  "Abenteuer": {
+   "datei": "abenteuer",
+   "schub": [
+    50,
+    200
+   ],
+   "webp_x": 921
+  },
+  "Komödien": {
+   "datei": "komoedien",
+   "schub": [
+    235,
+    330
+   ],
+   "webp_x": 971
+  },
+  "Horror": {
+   "datei": "horror",
+   "schub": [
+    120,
+    320
+   ],
+   "webp_x": 921
+  },
+  "Thriller": {
+   "datei": "thriller",
+   "schub": [
+    20,
+    60
+   ],
+   "webp_x": 921
+  },
+  "Science-Fiction": {
+   "datei": "science-fiction",
+   "schub": [
+    60,
+    150
+   ],
+   "webp_x": 971
+  },
+  "Space": {
+   "datei": "weltraum",
+   "schub": [
+    40,
+    60
+   ],
+   "webp_x": 921
+  },
+  "Krimi": {
+   "datei": "krimi",
+   "schub": [
+    20,
+    70
+   ],
+   "webp_x": 921
+  },
+  "Drama": {
+   "datei": "drama",
+   "schub": [
+    125,
+    330
+   ],
+   "webp_x": 921
+  },
+  "Fantasy": {
+   "datei": "fantasy",
+   "schub": [
+    45,
+    150
+   ],
+   "webp_x": 921
+  },
+  "Mystery": {
+   "datei": "mystery",
+   "schub": [
+    60,
+    200
+   ],
+   "webp_x": 921
+  },
+  "Liebesfilme": {
+   "datei": "liebesfilme",
+   "schub": [
+    300,
+    420
+   ],
+   "webp_x": 971
+  },
+  "Kindheit": {
+   "datei": "kindheit",
+   "schub": [
+    60,
+    200
+   ],
+   "webp_x": 921
+  },
+  "Kriegsfilme": {
+   "datei": "kriegsfilme",
+   "schub": [
+    60,
+    260
+   ],
+   "webp_x": 921
+  },
+  "Historienfilme": {
+   "datei": "historienfilme",
+   "schub": [
+    60,
+    200
+   ],
+   "webp_x": 921
+  },
+  "Western": {
+   "datei": "western",
+   "schub": [
+    60,
+    170
+   ],
+   "webp_x": 921
+  }
+ }
+}
