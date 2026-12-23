@@ -316,11 +316,19 @@ def name_punkte(titel, e):
     return punkte
 
 
+def _ganzer_name(titel, e):
+    pad = " " + normal(titel) + " "
+    return any(len(normal(n)) >= 3 and " " + normal(n) + " " in pad for n in _filmnamen(e))
+
+
 _menschen = {}
 
 
-def gehoert_dazu(text, e, key):
-    """Beleg aus der Beschreibung des Videos: jemand aus dem Film (Darsteller, Regie) oder ein gutes Stück der Handlung."""
+def gehoert_dazu(k, text, e, key):
+    """Beleg aus der Beschreibung des Videos: jemand aus dem Film (Darsteller, Regie), beim ganzen Filmnamen auch das genaue
+    Jahr, oder ein gutes Stück der Handlung. True = passt, None = nichts Genaues (kurze Beschreibung, nichts spricht dagegen),
+    False = wohl ein anderer Film. Am 23.12.2026 an 55 Trailern geprüft, z. B. „Black Box“ (2020) gegen den von 2021 und
+    „Hunting Season“ (2013) gegen den von 2026."""
     if e["Id"] not in _menschen:
         d = anfrage("/Items?" + q(ids=e["Id"], fields="People"), key) or {}
         p = ((d.get("Items") or [{}])[0].get("People")) or []
@@ -329,9 +337,17 @@ def gehoert_dazu(text, e, key):
     t = " " + text + " "
     if any(" " + n + " " in t for n in _menschen[e["Id"]]):
         return True
+    ganz, jahr = _ganzer_name(k.get("t"), e), e.get("ProductionYear")
+    jahre = [int(x) for x in re.findall(r"\b(?:19|20)\d\d\b", text)]
+    if ganz and jahr in jahre:
+        return True
     worte = set(x for x in normal(e.get("Overview")).split() if len(x) >= 6 and x not in ALLERWELT)
     da = sum(1 for x in worte if " " + x + " " in t)
-    return da >= 6 and da >= len(worte) * 0.3
+    if da >= 6 and da >= len(worte) * 0.3:
+        return True
+    if ganz and k.get("punkte", name_punkte(k.get("t"), e)) >= 2 and len(text.split()) < 45 and not jahre:
+        return None
+    return False
 
 
 def yt_suche(suche):
@@ -423,10 +439,10 @@ def _trailer_suchen(e, eigen, merker, toene, key):
     l = kandidaten(e, eigen)
     if l is None:
         return None
-    ersatz, dran = None, set()
+    ersatz, vielleicht, dran = None, None, set()
 
     def durch(liste, hoechstens):
-        nonlocal ersatz
+        nonlocal ersatz, vielleicht
         n = 0
         for k in sorted(liste, key=lambda x: rang(x, liste.index(x))):
             yt = k.get("yt")
@@ -442,7 +458,13 @@ def _trailer_suchen(e, eigen, merker, toene, key):
             n += 1
             if k.get("punkte", 9) < 3:          # YouTube-Suche mit mehrdeutigem Titel: Beleg in der Beschreibung verlangen
                 i = yt_info(yt, toene)
-                if not i or not gehoert_dazu(i["text"], e, key):
+                passt = gehoert_dazu(k, i["text"], e, key) if i else False
+                if passt is None and vielleicht is None and (i["ton"] == "de" or (not i["ton"] and sicher_deutsch(k))):
+                    vielleicht = dict(k, ton="de")
+                if not passt:
+                    continue
+                if i["ton"] not in ("", "de") and not sicher_deutsch(k):
+                    ersatz = ersatz or dict(k, ton=i["ton"])
                     continue
             if sicher_deutsch(k):
                 return dict(k, ton="de")
@@ -458,7 +480,7 @@ def _trailer_suchen(e, eigen, merker, toene, key):
     if not bester:
         weitere = youtube_kandidaten(e, nur_deutsch=ersatz is not None)
         bester = durch([k for k in weitere if sicher_deutsch(k)], 4) or durch(weitere, 3)
-    return bester or ersatz
+    return bester or vielleicht or ersatz
 
 
 def befehl_trailer(alle=False, still=False, ohne_neu=False, suche_neu=False, max_neu=None, pruefen=False):
@@ -509,7 +531,7 @@ def befehl_trailer(alle=False, still=False, ohne_neu=False, suche_neu=False, max
         gleich = a.get("yt") and (str(a.get("tmdb") or tm) == tm) and (a.get("tmdb") or a.get("name") == e.get("Name"))
         if gleich and not alle and a.get("q") == "YouTube-Suche" and not a.get("beleg"):
             i = yt_info(a["yt"], toene) if name_punkte(a.get("t"), e) else None
-            if i and gehoert_dazu(i["text"], e, key):
+            if i and gehoert_dazu(a, i["text"], e, key) is not False:
                 a["beleg"] = 1
                 if a.get("ton") == "de":
                     return dict(a, tmdb=tm)

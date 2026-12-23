@@ -69,6 +69,12 @@ def befehl_zuordnung(los=False, still=False):
             print("  {} {} ({}) -> {} (tmdb {})".format("ändere" if los else "würde ändern", e.get("Name"), e.get("ProductionYear"),
                                                         z.get("t"), z["tmdb"]), flush=True)
         if los:
+            # gesperrte Felder (z. B. eine von Hand geschriebene Handlung) gehören noch zum falschen Film: erst freigeben,
+            # sonst bleibt bei „Der Auftrag“ die Handlung eines anderen Films stehen (23.12.2026)
+            d = kp.anfrage("/Items/{}?userId={}".format(e["Id"], user), key)
+            if d and d.get("LockedFields"):
+                d["LockedFields"] = []
+                kp.anfrage("/Items/" + e["Id"], key, "POST", d)
             kp.anfrage("/Items/RemoteSearch/Apply/{}?replaceAllImages=true".format(e["Id"]), key, "POST",
                        {"Name": z.get("t"), "ProductionYear": z.get("j"), "ProviderIds": {"Tmdb": str(z["tmdb"])},
                         "SearchProviderName": "TheMovieDb"})
