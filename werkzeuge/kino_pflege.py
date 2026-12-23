@@ -289,8 +289,40 @@ ALLERWELT = set("seiner seinem seinen seines einem einer einen eines werden wurd
                 "machen trailer deutsch german offiziell schnell schliesslich allerdings zusammen niemand jemand gerade".split())
 
 
+# Wörter, die in jedem Trailer-Titel stehen können und nichts über den Film sagen
+TITELWORT = set("trailer teaser deutsch deutscher deutsche german germany official offizieller offiziell offizielle original clip hd full "
+                "fullhd uhd hq 2k 4k 1080p 720p dvd blu ray bluray bd vod kino kinotrailer filmtrailer germantrailer film movie filme movies ab "
+                "jetzt auf im in am um zum zur zuhause und oder mit nach von vom der die das den dem des ein eine the an of and to on for ov omu "
+                "engl english englisch exklusiv exclusive netflix prime video amazon disney plus sky wow hbo paramount digital erhaeltlich "
+                "streamen streaming stream start kinostart heute neu neue neuer new now out coming soon ger fsk uncut thriller horror action "
+                "komoedie drama western fantasy abenteuer krimi scifi sci fi science fiction cinema tv vhs realverfilmung remastered teil part "
+                "filmtipp kostenlos www com net".split())
+MONATE = ("januar|februar|maerz|april|mai|juni|juli|august|september|oktober|november|dezember|january|february|march|may|june|july|october|"
+          "december|jan|feb|mar|apr|jun|jul|aug|sep|sept|okt|oct|nov|dez|dec")
+DATUM = re.compile(r"\b(?:\d{1,2} \d{1,2}|(?:\d{1,2} )?(?:" + MONATE + r")(?: \d{1,2})?) (?:19|20)\d\d\b")
+BELEG = 2        # Stand der Regeln unten. Einträge mit älterem Stand sieht der nächste Lauf nochmal an.
+
+
+def jahre_in(text):
+    """Jahreszahlen, aber nicht die aus einem Datum: „ab 6.11.2026 streamen“ sagt nichts darüber, von wann der Film ist
+    (so kam ein ganz anderer „The Protector“ von 2025 zu „Protector“ von 2026)."""
+    return [int(x) for x in re.findall(r"\b(?:19|20)\d\d\b", DATUM.sub(" ", normal(text)))]
+
+
 def _filmnamen(e):
     return [x for x in [e.get("Name"), e.get("OriginalTitle")] if x]
+
+
+def fremde_worte(titel, e, menschen=()):
+    """Wörter im Videotitel, die beim Film nirgends vorkommen – z. B. „Home Invasion – Der Feind in meinem Haus“ ist ein anderer
+    Film als „Home Invasion“."""
+    kennt = set(normal(" ".join(_filmnamen(e) + [e.get("Overview") or ""] + list(menschen))).split())
+    return [w for w in normal(titel).split() if len(w) > 2 and not w.isdigit() and w not in TITELWORT and w not in kennt]
+
+
+def _titeljahre(titel, e):
+    eigene = set(jahre_in(" ".join(_filmnamen(e))))          # „2001 Maniacs“, „Blade Runner 2049“
+    return [x for x in jahre_in(titel) if x not in eigene]
 
 
 def name_punkte(titel, e):
@@ -300,8 +332,7 @@ def name_punkte(titel, e):
     nt = normal(titel)
     pad = " " + nt + " "
     jahr = int(e.get("ProductionYear") or 0)
-    eigene = set(re.findall(r"\b(?:19|20)\d\d\b", " ".join(_filmnamen(e))))          # „2001 Maniacs“, „Blade Runner 2049“
-    jahre = [int(x) for x in re.findall(r"\b(?:19|20)\d\d\b", titel or "") if x not in eigene]
+    jahre = _titeljahre(titel, e)
     if jahre and jahr and all(abs(x - jahr) > 1 for x in jahre):
         return 0
     punkte = 0
@@ -327,8 +358,8 @@ _menschen = {}
 
 def gehoert_dazu(k, text, e, key):
     """Beleg aus der Beschreibung des Videos: jemand aus dem Film (Darsteller, Regie), beim ganzen Filmnamen auch das genaue
-    Jahr, oder ein gutes Stück der Handlung. True = passt, None = nichts Genaues (kurze Beschreibung, nichts spricht dagegen),
-    False = wohl ein anderer Film. Am 23.12.2026 an 55 Trailern geprüft, z. B. „Black Box“ (2020) gegen den von 2021 und
+    Jahr, oder ein gutes Stück der Handlung. True = passt, None = nichts Genaues (kurze Beschreibung, nichts spricht dagegen,
+    auch kein fremdes Wort im Titel), False = wohl ein anderer Film. Am 23.12.2026 an 55 Trailern geprüft, z. B. „Black Box“ (2020) gegen den von 2021 und
     „Hunting Season“ (2013) gegen den von 2026."""
     if e["Id"] not in _menschen:
         d = anfrage("/Items?" + q(ids=e["Id"], fields="People"), key) or {}
@@ -338,15 +369,15 @@ def gehoert_dazu(k, text, e, key):
     t = " " + text + " "
     if any(" " + n + " " in t for n in _menschen[e["Id"]]):
         return True
-    ganz, jahr = _ganzer_name(k.get("t"), e), e.get("ProductionYear")
-    jahre = [int(x) for x in re.findall(r"\b(?:19|20)\d\d\b", text)]
-    if ganz and jahr in jahre:
+    ganz, jahr, jahre, imtitel = _ganzer_name(k.get("t"), e), e.get("ProductionYear"), jahre_in(text), _titeljahre(k.get("t"), e)
+    if ganz and jahr in jahre and (not imtitel or jahr in imtitel):
         return True
     worte = set(x for x in normal(e.get("Overview")).split() if len(x) >= 6 and x not in ALLERWELT)
     da = sum(1 for x in worte if " " + x + " " in t)
     if da >= 6 and da >= len(worte) * 0.3:
         return True
-    if ganz and k.get("punkte", name_punkte(k.get("t"), e)) >= 2 and len(text.split()) < 45 and not jahre:
+    if ganz and k.get("punkte", name_punkte(k.get("t"), e)) >= 2 and len(text.split()) < 45 and not jahre \
+            and not fremde_worte(k.get("t"), e, _menschen[e["Id"]]):
         return None
     return False
 
@@ -520,10 +551,10 @@ def _trailer_lauf(alle, still, ohne_neu, suche_neu, max_neu, pruefen):
             alter = jetzt - a.get("z", 0)
             if a.get("yt") and not a.get("ton") and sicher_deutsch(a):
                 a["ton"] = "de"
-            if a.get("q") == "YouTube-Suche" and not a.get("beleg"):
+            if a.get("q") == "YouTube-Suche" and a.get("beleg") != BELEG:
                 if name_punkte(a.get("t"), e) >= 3:
-                    a["beleg"] = 1
-                else:                         # aus der Zeit vor dieser Prüfung: nochmal ansehen, ob das der richtige Film ist
+                    a["beleg"] = BELEG
+                else:                         # nach älteren Regeln gewählt: nochmal ansehen, ob das der richtige Film ist
                     neu[e["Id"]] = a
                     dran.append(e)
                     continue
@@ -545,10 +576,10 @@ def _trailer_lauf(alle, still, ohne_neu, suche_neu, max_neu, pruefen):
         a = alt.get(e["Id"]) or {}
         tm = str((e.get("ProviderIds") or {}).get("Tmdb", ""))
         gleich = a.get("yt") and (str(a.get("tmdb") or tm) == tm) and (a.get("tmdb") or a.get("name") == e.get("Name"))
-        if gleich and not alle and a.get("q") == "YouTube-Suche" and not a.get("beleg"):
+        if gleich and not alle and a.get("q") == "YouTube-Suche" and a.get("beleg") != BELEG:
             i = yt_info(a["yt"], toene) if name_punkte(a.get("t"), e) else None
             if i and gehoert_dazu(a, i["text"], e, key) is not False:
-                a["beleg"] = 1
+                a["beleg"] = BELEG
                 if a.get("ton") == "de":
                     return dict(a, tmdb=tm)
             else:
@@ -565,7 +596,7 @@ def _trailer_lauf(alle, still, ohne_neu, suche_neu, max_neu, pruefen):
             r = {"yt": b["yt"], "t": b.get("t", ""), "q": b["q"], "spr": "de" if b.get("ton") == "de" else "en", "ton": b.get("ton", "?"),
                  "name": e.get("Name"), "tmdb": tm, "z": jetzt}
             if b["q"] == "YouTube-Suche":
-                r["beleg"] = 1
+                r["beleg"] = BELEG
             return r
         return {"yt": "", "keiner": True, "name": e.get("Name"), "j": e.get("ProductionYear"), "tmdb": tm, "z": jetzt}
 
