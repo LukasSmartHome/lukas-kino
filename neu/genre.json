@@ -1,0 +1,262 @@
+{
+ "stand": "2026-12-24",
+ "hinweis": "Bilder und Videos von Lukas (ChatGPT), gebaut mit werkzeuge/genre_kunst/genre_medien.py. schub = Versatz nach oben in der geoeffneten Kategorie: erste Zeile, weiter unten. webp_x = linke Kante des bewegten Teils.",
+ "kategorien": {
+  "Action": {
+   "datei": "action",
+   "schub": [
+    170,
+    300
+   ],
+   "webp_x": 550,
+   "naht": 230,
+   "titel": {
+    "b": 532,
+    "h": 290,
+    "x": 64,
+    "y": 196,
+    "text": 403
+   }
+  },
+  "Abenteuer": {
+   "datei": "abenteuer",
+   "schub": [
+    120,
+    260
+   ],
+   "webp_x": 632,
+   "naht": 230,
+   "titel": {
+    "b": 784,
+    "h": 290,
+    "x": 64,
+    "y": 196,
+    "text": 656
+   }
+  },
+  "Komödien": {
+   "datei": "komoedien",
+   "schub": [
+    10,
+    110
+   ],
+   "webp_x": 488,
+   "naht": 230,
+   "titel": {
+    "b": 748,
+    "h": 290,
+    "x": 64,
+    "y": 196,
+    "text": 619
+   }
+  },
+  "Horror": {
+   "datei": "horror",
+   "schub": [
+    330,
+    430
+   ],
+   "webp_x": 796,
+   "naht": 230,
+   "titel": {
+    "b": 524,
+    "h": 290,
+    "x": 64,
+    "y": 196,
+    "text": 397
+   }
+  },
+  "Thriller": {
+   "datei": "thriller",
+   "schub": [
+    0,
+    60
+   ],
+   "webp_x": 796,
+   "naht": 230,
+   "titel": {
+    "b": 568,
+    "h": 290,
+    "x": 64,
+    "y": 196,
+    "text": 440
+   }
+  },
+  "Science-Fiction": {
+   "datei": "science-fiction",
+   "schub": [
+    90,
+    190
+   ],
+   "webp_x": 836,
+   "naht": 230,
+   "titel": {
+    "b": 1094,
+    "h": 290,
+    "x": 64,
+    "y": 196,
+    "text": 965
+   }
+  },
+  "Space": {
+   "datei": "weltraum",
+   "schub": [
+    110,
+    220
+   ],
+   "webp_x": 836,
+   "naht": 230,
+   "titel": {
+    "b": 510,
+    "h": 290,
+    "x": 64,
+    "y": 196,
+    "text": 383
+   }
+  },
+  "Krimi": {
+   "datei": "krimi",
+   "schub": [
+    0,
+    40
+   ],
+   "webp_x": 796,
+   "naht": 230,
+   "titel": {
+    "b": 450,
+    "h": 290,
+    "x": 64,
+    "y": 196,
+    "text": 322
+   }
+  },
+  "Drama": {
+   "datei": "drama",
+   "schub": [
+    150,
+    300
+   ],
+   "webp_x": 776,
+   "naht": 230,
+   "titel": {
+    "b": 530,
+    "h": 290,
+    "x": 64,
+    "y": 196,
+    "text": 403
+   }
+  },
+  "Fantasy": {
+   "datei": "fantasy",
+   "schub": [
+    230,
+    340
+   ],
+   "webp_x": 694,
+   "naht": 230,
+   "titel": {
+    "b": 618,
+    "h": 290,
+    "x": 64,
+    "y": 196,
+    "text": 489
+   }
+  },
+  "Mystery": {
+   "datei": "mystery",
+   "schub": [
+    50,
+    170
+   ],
+   "webp_x": 776,
+   "naht": 230,
+   "titel": {
+    "b": 638,
+    "h": 290,
+    "x": 64,
+    "y": 196,
+    "text": 510
+   }
+  },
+  "Liebesfilme": {
+   "datei": "liebesfilme",
+   "schub": [
+    220,
+    330
+   ],
+   "webp_x": 694,
+   "naht": 230,
+   "titel": {
+    "b": 838,
+    "h": 290,
+    "x": 64,
+    "y": 196,
+    "text": 709
+   }
+  },
+  "Kindheit": {
+   "datei": "kindheit",
+   "schub": [
+    120,
+    260
+   ],
+   "webp_x": 754,
+   "naht": 230,
+   "titel": {
+    "b": 646,
+    "h": 290,
+    "x": 64,
+    "y": 196,
+    "text": 519
+   }
+  },
+  "Kriegsfilme": {
+   "datei": "kriegsfilme",
+   "schub": [
+    190,
+    290
+   ],
+   "webp_x": 816,
+   "naht": 230,
+   "titel": {
+    "b": 832,
+    "h": 290,
+    "x": 64,
+    "y": 196,
+    "text": 703
+   }
+  },
+  "Historienfilme": {
+   "datei": "historienfilme",
+   "schub": [
+    30,
+    160
+   ],
+   "webp_x": 570,
+   "naht": 230,
+   "titel": {
+    "b": 994,
+    "h": 290,
+    "x": 64,
+    "y": 196,
+    "text": 866
+   }
+  },
+  "Western": {
+   "datei": "western",
+   "schub": [
+    230,
+    330
+   ],
+   "webp_x": 590,
+   "naht": 230,
+   "titel": {
+    "b": 654,
+    "h": 290,
+    "x": 64,
+    "y": 196,
+    "text": 526
+   }
+  }
+ }
+}
