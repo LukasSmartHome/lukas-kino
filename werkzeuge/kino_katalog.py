@@ -304,8 +304,12 @@ def befehl_katalog(still=False):
     for i, l in aehnliche(filme, kat, zu_reihe).items():
         daten[i]["a"] = l
     rq = {i: int(os.path.getmtime(os.path.join(KACHELN, i + ".jpg"))) for i in reihen if os.path.exists(os.path.join(KACHELN, i + ".jpg"))}
+    # Solange in kacheln.json nicht "freigabe": true steht, bleibt es bei der alten Aufteilung (breit nur Horror, alte Filmansicht).
+    # Erst freigeben, wenn auf TCL und LG die neuen Fassungen laufen (App ab build-78, LG-Dateien vom 24.12.2026).
+    frei = bool(kp.lesen(KACHEL_CFG).get("freigabe"))
+    quer, ansicht, rq = (KACHEL_KATEGORIEN, NEUE_ANSICHT, rq) if frei else (["Horror"], [], {})
     kp_out = {"stand": time.strftime("%Y-%m-%d %H:%M"), "hinweis": "kino_katalog.py katalog", "kategorien": KATEGORIEN,
-              "quer": KACHEL_KATEGORIEN, "quer_einzeln": EINZELN, "quer_reihen": rq, "ansicht": NEUE_ANSICHT, "themen": [{"n": th["name"], "w": [w for w in norm(th["worte"]).split() if len(w) > 1 and w not in ("der", "die", "das", "des", "und")]} for th in themen], "leute": leute, "filme": daten}
+              "quer": quer, "quer_einzeln": EINZELN, "quer_reihen": rq, "ansicht": ansicht, "themen": [{"n": th["name"], "w": [w for w in norm(th["worte"]).split() if len(w) > 1 and w not in ("der", "die", "das", "des", "und")]} for th in themen], "leute": leute, "filme": daten}
     tmp = KATALOG + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(kp_out, f, ensure_ascii=False, separators=(",", ":"))
