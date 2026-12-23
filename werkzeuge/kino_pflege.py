@@ -6,7 +6,7 @@
 # Jellyfin-Schlüssel nur aus <config>/jellyfin_schluessel.txt (wird nie ausgegeben).
 #
 # Befehle:
-#   vorwaermen [alles|filme|fotos] [--faeden N]   alle Vorschaubilder in den Größen der Fernseher bei Jellyfin
+#   vorwaermen [alles|filme|fotos] [--neue] [--max N]   alle Vorschaubilder in den Größen der Fernseher bei Jellyfin
 #                            einmal anfragen (danach liegen sie fertig im Zwischenspeicher), Stand in vorwaermen_stand.json
 #   logos [--los]            verpixelte Logos (SVG oder klein) gegen große PNG-Logos aus TMDB/Fanart tauschen
 #   daten [ziel.json]        alle Filme mit Genres, Sammlungen, Trailer-Links (zum Prüfen)
@@ -1033,102 +1033,140 @@ def _hintergruende_schaerfen(filme, key, los, still, hoechstens=40):
 WEBP = "image/webp,image/apng,image/*,*/*;q=0.8"   # so fragt der Browser der LG-Fernseher (bekommt WebP)
 
 
-def _luft_holen(key, grenze_mb=450, hoechstens=7200):
-    """Vorwärmen soll niemanden stören (seit 23.12.2026): warten, solange jemand einen Film schaut oder der Speicher
-    des Pi knapp ist. Nach zwei Stunden geht es trotzdem weiter."""
-    bis = time.time() + hoechstens
-    while time.time() < bis:
-        try:
-            with open("/proc/meminfo") as f:
-                frei = int(re.search(r"MemAvailable:\s+(\d+)", f.read()).group(1)) // 1024
-        except Exception:
-            frei = grenze_mb
-        try:
-            schaut = any(s.get("NowPlayingItem") and not (s.get("PlayState") or {}).get("IsPaused")
-                         for s in (anfrage("/Sessions?activeWithinSeconds=180", key) or []))
-        except Exception:
-            schaut = False
-        if frei >= grenze_mb and not schaut:
-            return
-        time.sleep(30)
+def _frei_mb():
+    """Freier Arbeitsspeicher des Pi in MB (0, wenn nicht lesbar)."""
+    try:
+        with open("/proc/meminfo") as f:
+            return int(re.search(r"MemAvailable:\s+(\d+)", f.read()).group(1)) // 1024
+    except Exception:
+        return 0
 
 
-def befehl_vorwaermen(teil="alles", faeden=2, nur_neue=False):
+class _Schluss(Exception):
+    """Vorwärmen für heute beenden – der nächste Lauf macht dort weiter."""
+
+
+def befehl_vorwaermen(teil="alles", nur_neue=False, hoechstens=0, pause=0.4, mindestens_frei=600):
     """Alle Vorschaubilder einmal in genau den Größen anfragen, die die Fernseher benutzen. Jellyfin rechnet jedes Bild
-    beim ersten Abruf aus dem Original (bei Fotos 12 Megapixel) klein und legt es in seinen Zwischenspeicher – danach
-    kommt es sofort. TCL (ohne Accept, bekommt JPEG) und LG-Browser (WebP) bekommen je eine eigene Fassung.
-    teil: alles, filme, fotos oder ordner. Arbeitet sofort los (die Liste wird nebenbei geholt), Stand in
-    vorwaermen_stand.json."""
-    import threading, concurrent.futures
+    beim ersten Abruf aus dem Original klein und legt es in seinen Zwischenspeicher – danach kommt es sofort.
+    TCL (ohne Accept, bekommt JPEG) und LG-Browser (WebP) bekommen je eine eigene Fassung.
+    teil: alles, filme, fotos oder ordner. hoechstens: so viele Abrufe je Lauf (0 = alle). Stand in vorwaermen_stand.json.
+
+    Bewusst gemütlich (seit 23.12.2026): immer nur EIN Bild auf einmal mit einer kleinen Pause. Ein schneller Lauf hat
+    Jellyfin an dem Abend den Arbeitsspeicher vollgeschrieben (4 GB für alles), der Pi hat Jellyfin beendet und neu
+    gestartet. Darum: vor jedem Bild wird der freie Speicher geprüft, schaut jemand einen Film, wird gewartet, und bei
+    Fehlern hintereinander ist für heute Schluss. Was fertig ist, wird sofort gemerkt (vorwaermen_erledigt.txt)."""
     # läuft schon ein Vorwärmen (auch aus dem anderen Container, z. B. von Hand im File editor)? Dann nicht doppelt.
     sp = os.path.join(WERK, "vorwaermen_stand.json")
     alt = lesen(sp)
-    if alt and alt.get("phase") != "fertig" and os.path.exists(sp) and time.time() - os.path.getmtime(sp) < 600:
+    if alt and alt.get("phase") not in ("fertig", "morgen weiter") and time.time() - os.path.getmtime(sp) < 600:
         print("Vorwärmen läuft schon – übersprungen")
-        return
+        return "läuft schon"
     key = schluessel()
     user = [u for u in anfrage("/Users", key) if u["Policy"]["IsAdministrator"]][0]["Id"]
-    stand = {"phase": "start", "fertig": 0, "fehler": 0, "bytes": 0, "angefragt": 0}
-    kaputt = set()   # Abrufe mit Fehler – werden NICHT als erledigt gemerkt (04.11.2026)
-    sperre = threading.Lock()
+    stand = {"phase": "start", "fertig": 0, "fehler": 0, "bytes": 0, "grund": ""}
     beginn = time.time()
-
-    def melden(zwang=False):
-        if zwang or stand["fertig"] % 200 == 0:
-            dauer = max(1, time.time() - beginn)
-            schreiben(os.path.join(WERK, "vorwaermen_stand.json"), {
-                "phase": stand["phase"], "fertig": stand["fertig"], "angefragt": stand["angefragt"], "fehler": stand["fehler"],
-                "mb": round(stand["bytes"] / 1e6), "pro_sekunde": round(stand["fertig"] / dauer, 1),
-                "minuten": round(dauer / 60), "zeit": time.strftime("%H:%M")})
-
-    def eins(arg):
-        pfad, accept = arg
-        if stand["fertig"] % 20 == 0:
-            _luft_holen(key)
-        kopf = {"Authorization": 'MediaBrowser Token="{}"'.format(key)}
-        if accept:
-            kopf["Accept"] = accept
-        try:
-            with urllib.request.urlopen(urllib.request.Request(S + pfad, headers=kopf), timeout=120) as r:
-                n = len(r.read())
-            ok = True
-        except Exception:
-            n, ok = 0, False
-        with sperre:
-            stand["fertig"] += 1
-            stand["bytes"] += n
-            if not ok:
-                stand["fehler"] += 1
-                kaputt.add(pfad)
-            melden()
-
-    ex = concurrent.futures.ThreadPoolExecutor(max_workers=faeden)
-    offen = []
     merk_pfad = os.path.join(WERK, "vorwaermen_erledigt.txt")
-    erledigt = set()
-    if nur_neue:
+    gemerkt = set()
+    try:
+        with open(merk_pfad, encoding="utf-8") as f:
+            gemerkt = set(z.strip() for z in f if z.strip())
+    except Exception:
+        pass
+    dran = set()        # in diesem Lauf schon gemacht
+    puffer = []         # fertig, aber noch nicht in der Merkliste gespeichert
+    uhr = {"schaut": 0.0, "folge": 0}
+
+    def melden():
+        dauer = max(1, time.time() - beginn)
+        schreiben(sp, {"phase": stand["phase"], "fertig": stand["fertig"], "fehler": stand["fehler"],
+                       "mb": round(stand["bytes"] / 1e6), "pro_sekunde": round(stand["fertig"] / dauer, 1),
+                       "minuten": round(dauer / 60), "grund": stand["grund"], "zeit": time.strftime("%H:%M")})
+
+    def sichern():
+        if puffer:
+            with open(merk_pfad, "a", encoding="utf-8") as f:
+                f.write("\n".join(puffer) + "\n")
+            del puffer[:]
+        melden()
+
+    def jemand_schaut():
         try:
-            with open(merk_pfad, encoding="utf-8") as f:
-                erledigt = set(z.strip() for z in f if z.strip())
+            return any(s.get("NowPlayingItem") and not (s.get("PlayState") or {}).get("IsPaused")
+                       for s in (anfrage("/Sessions?activeWithinSeconds=180", key) or []))
         except Exception:
-            erledigt = set()
-    neu_gemerkt = []
+            return False
+
+    def luft_holen():
+        """Wartet, bis genug Speicher frei ist und niemand schaut. Dauert das zu lange: Schluss für heute."""
+        seit = time.time()
+        while True:
+            knapp = _frei_mb() < mindestens_frei
+            if not knapp and time.time() - uhr["schaut"] > 20:
+                if jemand_schaut():
+                    if time.time() - seit > 3 * 3600:
+                        raise _Schluss("es schaut jemand")
+                    melden()
+                    time.sleep(60)
+                    continue
+                uhr["schaut"] = time.time()
+            if not knapp:
+                return
+            if time.time() - seit > 900:
+                raise _Schluss("Speicher knapp")
+            melden()
+            time.sleep(20)
 
     def dazu(pfad, arten=(None, WEBP)):
-        if pfad in erledigt:
+        if pfad in dran or (nur_neue and pfad in gemerkt):
             return
-        erledigt.add(pfad)
-        neu_gemerkt.append(pfad)
-        for a in arten:
-            offen.append(ex.submit(eins, (pfad, a)))
-            stand["angefragt"] += 1
-        # nicht zu viel auf Vorrat (Speicher): warten, wenn mehr als 400 Abrufe offen sind
-        while len(offen) > 400:
-            offen.pop(0).result()
+        dran.add(pfad)
+        gut = True
+        for accept in arten:
+            if hoechstens and stand["fertig"] >= hoechstens:
+                raise _Schluss("Tagesmenge erreicht")
+            luft_holen()
+            kopf = {"Authorization": 'MediaBrowser Token="{}"'.format(key)}
+            if accept:
+                kopf["Accept"] = accept
+            try:
+                with urllib.request.urlopen(urllib.request.Request(S + pfad, headers=kopf), timeout=120) as r:
+                    stand["bytes"] += len(r.read())
+                uhr["folge"] = 0
+            except Exception as ex:
+                gut = False
+                stand["fehler"] += 1
+                if getattr(ex, "code", None) not in (400, 404):      # ein kaputtes Bild ist kein Grund zum Aufhören
+                    uhr["folge"] += 1
+                    if uhr["folge"] >= 6:
+                        raise _Schluss("Jellyfin antwortet nicht")
+                    time.sleep(20)
+            stand["fertig"] += 1
+            time.sleep(pause)
+        if gut and pfad not in gemerkt:
+            gemerkt.add(pfad)
+            puffer.append(pfad)
+        if stand["fertig"] % 40 < len(arten):
+            sichern()
 
+    try:
+        _vorwaermen_liste(teil, key, user, stand, dazu, melden, luft_holen)
+        stand["phase"] = "fertig"
+    except _Schluss as ex:
+        stand["phase"], stand["grund"] = "morgen weiter", str(ex)
+    sichern()
+    text = "{} Abrufe, Fehler {}, {} MB, {} Minuten{}".format(
+        stand["fertig"], stand["fehler"], round(stand["bytes"] / 1e6), round((time.time() - beginn) / 60),
+        ", " + stand["grund"] if stand["grund"] else "")
+    print("vorgewärmt:", text)
+    return ("ok" if stand["phase"] == "fertig" else "morgen weiter: " + stand["grund"])
+
+
+def _vorwaermen_liste(teil, key, user, stand, dazu, melden, luft_holen):
+    """Welche Bilder die Fernseher in welcher Größe holen (dazu() fragt sie einzeln an)."""
     if teil in ("alles", "filme"):
         stand["phase"] = "filme"
-        melden(True)
+        melden()
         for e in anfrage("/Items?" + q(userId=user, includeItemTypes="Movie,Series", recursive="true",
                                          fields="ImageTags,BackdropImageTags"), key).get("Items") or []:
             i, t, b = e["Id"], e.get("ImageTags") or {}, e.get("BackdropImageTags") or []
@@ -1150,7 +1188,7 @@ def befehl_vorwaermen(teil="alles", faeden=2, nur_neue=False):
     if fotos and teil in ("alles", "ordner"):
         # zuerst die Titelbilder der obersten Ordner (das sieht man beim Umschalten auf Fotos zuerst)
         stand["phase"] = "ordner"
-        melden(True)
+        melden()
         wurzel = anfrage("/Items?" + q(userId=user, parentId=fotos, fields="ImageTags", enableUserData="false"),
                          key).get("Items") or []
         ebene = [o["Id"] for o in wurzel if o.get("IsFolder")]
@@ -1167,6 +1205,8 @@ def befehl_vorwaermen(teil="alles", faeden=2, nur_neue=False):
                 if oid in gesehen:
                     continue
                 gesehen.add(oid)
+                luft_holen()
+                time.sleep(0.1)
                 inhalt = (anfrage_sicher("/Items?" + q(userId=user, parentId=oid, fields="ImageTags",
                                                        enableUserData="false"), key, stand) or {}).get("Items") or []
                 naechste.extend(x["Id"] for x in inhalt if x.get("IsFolder"))
@@ -1187,7 +1227,7 @@ def befehl_vorwaermen(teil="alles", faeden=2, nur_neue=False):
             ebene = naechste
     if fotos and teil == "fotos":
         stand["phase"] = "fotos"
-        melden(True)
+        melden()
         start = 0
         while True:
             seite = anfrage("/Items?" + q(userId=user, parentId=fotos, recursive="true", includeItemTypes="Photo",
@@ -1199,17 +1239,6 @@ def befehl_vorwaermen(teil="alles", faeden=2, nur_neue=False):
             if len(seite) < 500:
                 break
             start += 500
-    for f in offen:
-        f.result()
-    ex.shutdown(wait=True)
-    # gemerkt wird nur, was geklappt hat (beim ersten Lauf ohne --neue die ganze Liste) – Fehlschläge
-    # (z. B. Jellyfin wegen Speichermangel kurz weg) holt der nächste Tageslauf nach (04.11.2026)
-    with open(merk_pfad, "a" if nur_neue else "w", encoding="utf-8") as f:
-        f.write("\n".join(x for x in (neu_gemerkt if nur_neue else sorted(erledigt)) if x not in kaputt) + "\n")
-    stand["phase"] = "fertig"
-    melden(True)
-    print("vorgewärmt: {} Abrufe, Fehler {}, {} MB, {} Minuten".format(stand["fertig"], stand["fehler"],
-                                                                       round(stand["bytes"] / 1e6), round((time.time() - beginn) / 60)))
 
 
 if __name__ == "__main__":
@@ -1221,8 +1250,8 @@ if __name__ == "__main__":
     elif a[0] == "trailer":
         befehl_trailer(alle="--alle" in a, ohne_neu="--ohne" in a, suche_neu="--suche" in a, pruefen="--pruefen" in a)
     elif a[0] == "vorwaermen":
-        befehl_vorwaermen(a[1] if len(a) > 1 and not a[1].startswith("-") else "alles",
-                          int(a[a.index("--faeden") + 1]) if "--faeden" in a else 2, nur_neue="--neue" in a)
+        befehl_vorwaermen(a[1] if len(a) > 1 and not a[1].startswith("-") else "alles", nur_neue="--neue" in a,
+                          hoechstens=int(a[a.index("--max") + 1]) if "--max" in a else 0)
     elif a[0] == "taeglich":
         # täglicher Lauf (Automation 89 über shell_command.kino_pflege_starten): Trailer und Kategorien für neue Filme,
         # Logos, dann nur neue Vorschaubilder. Kurzer Stand für sensor.kino_pflege in kino_pflege_stand.txt.
@@ -1248,8 +1277,10 @@ if __name__ == "__main__":
                 # Notbremse: liegt die Datei vorwaermen_pause hier, wird nichts vorgewärmt (z. B. während eines Umzugs)
                 teile.append("Bilder pausiert")
             else:
-                befehl_vorwaermen("alles", 1, nur_neue=True)   # 1 Faden: Pi hat nur 4 GB RAM (04.11.2026)
-                teile.append("Bilder ok")
+                # den Stand schon jetzt schreiben – das Vorwärmen kann dauern (es wartet, wenn jemand schaut)
+                with open(stand_pfad, "w", encoding="utf-8") as f:
+                    f.write(("ok " + time.strftime("%d.%m. %H:%M") + ": " + ", ".join(teile + ["Bilder laufen"]))[:250] + "\n")
+                teile.append("Bilder " + str(befehl_vorwaermen("alles", nur_neue=True, hoechstens=1500)))
             text = "ok " + time.strftime("%d.%m. %H:%M") + ": " + ", ".join(teile)
         except BaseException as ex:
             text = "fehler " + time.strftime("%d.%m. %H:%M") + ": " + str(ex)[:150]
