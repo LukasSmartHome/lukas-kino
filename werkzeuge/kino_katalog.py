@@ -12,7 +12,8 @@
 #   kategorien_filme.json   Einteilung: "filme" von Hand (gilt immer), "auto" vom Programm für neue Filme
 #   kategorien_modell.json  kleines Modell für neue Filme (gelernt aus der Einteilung von Hand)
 #   themen.json             Suchthemen: Name, deutsche Suchwörter, Muster für die TMDB-Stichwörter
-#   kacheln.json            Einstellungen je Film für die Querformat-Kacheln (Bild, Ausschnitt)
+#   kacheln.json            Einstellungen je Film für die Querformat-Kacheln (Bild, Ausschnitt), „reihen“: Logo oder Name je Filmreihe
+#   bildfokus.json          wo auf dem Hintergrundbild Gesichter bzw. das Motiv sind (für Kacheln und Filmansicht)
 #
 # Befehle: zuordnung [--los] · einteilung [--los] · katalog · kacheln [--alle] [--nur ID,ID]
 import json, os, re, sys, time, unicodedata, urllib.request
@@ -27,7 +28,10 @@ THEMEN = os.path.join(kp.WERK, "themen.json")
 KACHEL_CFG = os.path.join(kp.WERK, "kacheln.json")
 KATEGORIEN = ["Abenteuer", "Action", "Drama", "Fantasy", "Historienfilme", "Horror", "Kindheit", "Komödien", "Kriegsfilme",
               "Krimi", "Liebesfilme", "Mystery", "Science-Fiction", "Space", "Thriller", "Western"]
-KACHEL_KATEGORIEN = ["Horror"]        # Test im Netflix-Stil (Wunsch Lukas 23.12.2026) – gefällt es, hier weitere eintragen
+KACHEL_KATEGORIEN = list(KATEGORIEN)  # Querformat-Wand im Netflix-Stil: seit 23.12.2026 überall (vorher Test nur bei Horror)
+EINZELN = ["Horror"]                  # hier steht jeder Film einzeln, sonst eine Filmreihe als eine Kachel am Ende der Wand
+PILOT_ANSICHT = ["Horror"]            # neue Filmansicht (Bild mit eigenem Platz, „Passt dazu“) – Pilot, gefällt sie: alle
+BILDFOKUS = os.path.join(kp.WERK, "bildfokus.json")      # Gesichter und Motive je Hintergrundbild: {ID: {"b": Bild, "g": [...], "m": [...]}}
 
 
 def admin(key):
@@ -257,7 +261,7 @@ def themen_finden(e, kategorie, themen):
 def befehl_katalog(still=False):
     key = kp.schluessel()
     user = admin(key)
-    filme = alle_filme(key, user, "Genres,Tags,ProviderIds,Overview,People")
+    filme = alle_filme(key, user, "Genres,Tags,ProviderIds,Overview,People,BackdropImageTags,ProductionYear")
     kat, _ = einteilung(filme)
     themen = kp.lesen(THEMEN).get("themen") or []
     for th in themen:
@@ -266,6 +270,7 @@ def befehl_katalog(still=False):
     reihen = (kp.lesen(kp.REIHEN_ZIEL).get("reihen") or {})
     zu_reihe = {i: r for r, x in reihen.items() for i in (x.get("filme") or [])}
     leute, leute_nr, daten = [], {}, {}
+    fokus = kp.lesen(BILDFOKUS)
 
     def nr(name):
         if name not in leute_nr:
@@ -288,9 +293,17 @@ def befehl_katalog(still=False):
         q = os.path.join(KACHELN, e["Id"] + ".jpg")
         if os.path.exists(q):
             d["q"] = int(os.path.getmtime(q))
+        x = fokus.get(e["Id"]) or {}
+        if x.get("b") and x["b"] == (e.get("BackdropImageTags") or [""])[0]:
+            m = motiv_bereich(x)
+            if m:
+                d["f"] = [round(100 * v) for v in m]
         daten[e["Id"]] = d
+    for i, l in aehnliche(filme, kat, zu_reihe).items():
+        daten[i]["a"] = l
+    rq = {i: int(os.path.getmtime(os.path.join(KACHELN, i + ".jpg"))) for i in reihen if os.path.exists(os.path.join(KACHELN, i + ".jpg"))}
     kp_out = {"stand": time.strftime("%Y-%m-%d %H:%M"), "hinweis": "kino_katalog.py katalog", "kategorien": KATEGORIEN,
-              "quer": KACHEL_KATEGORIEN, "themen": [{"n": th["name"], "w": [w for w in norm(th["worte"]).split() if len(w) > 1 and w not in ("der", "die", "das", "des", "und")]} for th in themen], "leute": leute, "filme": daten}
+              "quer": KACHEL_KATEGORIEN, "quer_einzeln": EINZELN, "quer_reihen": rq, "ansicht": PILOT_ANSICHT, "themen": [{"n": th["name"], "w": [w for w in norm(th["worte"]).split() if len(w) > 1 and w not in ("der", "die", "das", "des", "und")]} for th in themen], "leute": leute, "filme": daten}
     tmp = KATALOG + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(kp_out, f, ensure_ascii=False, separators=(",", ":"))
@@ -298,6 +311,74 @@ def befehl_katalog(still=False):
     if not still:
         print("Katalog: {} Filme, {} Leute, {} KB".format(len(daten), len(leute), os.path.getsize(KATALOG) // 1024))
     return len(daten)
+
+
+def motiv_bereich(x):
+    """Wo auf dem Hintergrundbild das Wichtige ist: (links, rechts, Mitte) als Anteil der Bildbreite, oder None. Gesichter
+    zählen am meisten, sonst das auffällige Motiv. Die Filmansicht schiebt das Bild so, dass dieser Bereich frei steht."""
+    g, m = x.get("g") or [], x.get("m")
+    if g:
+        gr = max(q[3] for q in g)
+        g = [q for q in g if q[3] >= gr * 0.5]
+        gew = sum(q[2] * q[3] for q in g)
+        l, r = min(q[0] for q in g), max(q[0] + q[2] for q in g)
+        c = sum((q[0] + q[2] / 2) * q[2] * q[3] for q in g) / gew
+        rand = 0.35 * max(q[2] for q in g)                      # Haare und Schultern gehören dazu
+        l, r = l - rand, r + rand
+        if m and len(g) == 1 and m[2] - m[0] < 0.6:             # ein Mensch: der ganze Körper soll zu sehen sein
+            l, r = min(l, m[0] + 0.02), max(r, min(m[2], r + 0.2))
+        return max(0.0, l), min(1.0, r), c
+    if m:
+        return m[0], m[2], (m[0] + m[2]) / 2
+    return None
+
+
+QUALITAET = {"dvd", "blu-ray", "ripping-station"}
+
+
+def aehnliche(filme, kat, zu_reihe, wie_viele=8):
+    """„Passt dazu“: je Film die ähnlichsten anderen (die ersten 8 Zeichen der ID). Zählt gemeinsame TMDB-Stichwörter (seltene
+    mehr), Kategorie, Genres, Leute und dieselbe Filmreihe; bei Gleichstand der besser bewertete."""
+    import math
+    tag = {e["Id"]: {t.lower() for t in e.get("Tags") or [] if t.lower() not in QUALITAET} for e in filme}
+    wie_oft = {}
+    for t in tag.values():
+        for x in t:
+            wie_oft[x] = wie_oft.get(x, 0) + 1
+    n = len(filme)
+    wert = {t: math.log(n / z) for t, z in wie_oft.items() if 1 < z <= n * 0.2}
+    mit = {}
+    for i, t in tag.items():
+        for x in t:
+            if x in wert:
+                mit.setdefault(x, []).append(i)
+    wer = {e["Id"]: [p["Name"] for p in e.get("People") or [] if p.get("Name") and p.get("Type") in ("Actor", "Director")][:9] for e in filme}
+    bei = {}
+    for i, l in wer.items():
+        for p in set(l):
+            bei.setdefault(p, []).append(i)
+    genre = {e["Id"]: set(e.get("Genres") or []) for e in filme}
+    note = {e["Id"]: min(9.0, e.get("CommunityRating") or 5.5) for e in filme}
+    in_kat = {}
+    for i in tag:
+        in_kat.setdefault(kat.get(i), []).append(i)
+    aus = {}
+    for i in tag:
+        z = {}
+        for x in tag[i]:
+            for j in mit.get(x, ()):
+                z[j] = z.get(j, 0) + wert[x]
+        for p in set(wer[i]):
+            for j in bei[p]:
+                z[j] = z.get(j, 0) + 2.5
+        for j in in_kat.get(kat.get(i), ()):
+            z[j] = z.get(j, 0) + 5
+        r = zu_reihe.get(i)
+        for j in list(z):
+            z[j] += 1.2 * len(genre[i] & genre[j]) + 0.5 * note[j] + (8 if r and zu_reihe.get(j) == r else 0)
+        z.pop(i, None)
+        aus[i] = [j[:8] for j in sorted(z, key=lambda j: -z[j])[:wie_viele]]
+    return aus
 
 
 # ------------------------------------------------------------------ kacheln (Querformat wie bei Netflix)
@@ -381,6 +462,31 @@ def kachel_bauen(bild, logo, titel, fokus=(0.5, 0.38), zoom=1.0, hell=1.0, weiss
     return im.convert("RGB")
 
 
+def ausschnitt(x):
+    """Ausschnitt der Kachel aus Gesichtern bzw. Motiv: ((quer, hoch), zoom). Das Wichtige soll gross genug und über dem Logo
+    zu sehen sein (die unteren 40 % der Kachel sind dunkel)."""
+    g, m = x.get("g") or [], x.get("m")
+    if g:
+        gr = max(q[3] for q in g)
+        g = [q for q in g if q[3] >= gr * 0.45]
+        breit = max(q[2] for q in g)
+        l, r = min(q[0] for q in g) - 0.3 * breit, max(q[0] + q[2] for q in g) + 0.3 * breit
+        o, u = min(q[1] for q in g) - 0.25 * gr, max(q[1] + q[3] for q in g) + 0.12 * gr
+        z = min(0.36 / gr, 0.62 / max(0.05, u - o), 0.94 / max(0.05, r - l))
+        ziel, hoechstens = 0.33, 1.7
+    elif m:
+        l, o, r, u = m
+        z = min(0.9 / max(0.05, r - l), 0.74 / max(0.05, u - o))
+        ziel, hoechstens = 0.42, 1.45
+    else:
+        return (0.5, 0.38), 1.0
+    z = min(hoechstens, max(1.0, z))
+    mitte = min(0.95, max(0.02, (o + u) / 2))
+    if mitte > 0.44:                                    # liegt es tief im Bild, geht Hochschieben nur mit etwas mehr Zoom
+        z = max(z, min(1.5, 0.94 / max(0.1, r - l), (1 - 0.44) / (1 - mitte)))
+    return ((l + r) / 2, mitte + (0.5 - ziel) / z), round(z, 3)
+
+
 def _schrift(g):
     """Inter Tight fett – die Schrift der Oberfläche (liegt bei der LG-Version auf dem Pi)."""
     from PIL import ImageFont
@@ -395,48 +501,80 @@ def _schrift(g):
     return ImageFont.load_default(g)
 
 
-def befehl_kacheln(alle=False, nur=None, still=False):
-    """Querformat-Kacheln für die Kategorien in KACHEL_KATEGORIEN. Ohne --alle nur, was fehlt oder dessen Bild/Logo sich
-    geändert hat. Bildwahl: kacheln.json > gesetztes Hintergrundbild des Films."""
+def befehl_kacheln(alle=False, nur=None, still=False, hoechstens=0):
+    """Querformat-Kacheln für alle Filme und Filmreihen. Ohne --alle nur, was fehlt oder dessen Bild/Logo sich geändert hat.
+    Bildwahl: kacheln.json > gesetztes Hintergrundbild. Ausschnitt: kacheln.json > bildfokus.json > Mitte.
+    Nimmt die Bilder in den Größen, die Jellyfin schon fertig hat (vorwaermen) – sonst rechnet der Pi alles doppelt."""
     import io
     from PIL import Image
     key = kp.schluessel()
     user = admin(key)
     filme = alle_filme(key, user, "Genres,Tags,ProviderIds,BackdropImageTags")
     kat, _ = einteilung(filme)
-    cfg = kp.lesen(KACHEL_CFG).get("filme") or {}
+    datei = kp.lesen(KACHEL_CFG)
+    cfg, cfg_reihen, fokus = datei.get("filme") or {}, datei.get("reihen") or {}, kp.lesen(BILDFOKUS)
+    nach_id = {e["Id"]: e for e in filme}
     os.makedirs(KACHELN, exist_ok=True)
     merk_p = os.path.join(KACHELN, "stand.json")
     merk = kp.lesen(merk_p)
-    n, fehler = 0, []
-    for e in filme:
-        i = e["Id"]
-        if kat.get(i) not in KACHEL_KATEGORIEN or (nur and i not in nur and i[:6] not in nur):
+    dran = [(e, cfg.get("tmdb:" + tmdb(e)) or cfg.get("id:" + e["Id"]) or {}, e) for e in filme if kat.get(e["Id"]) in KACHEL_KATEGORIEN]
+    reihen = kp.lesen(kp.REIHEN_ZIEL).get("reihen") or {}
+    for b in kp.anfrage("/Items?" + kp.q(userId=user, includeItemTypes="BoxSet", recursive="true", fields="BackdropImageTags"), key).get("Items") or []:
+        r = reihen.get(b["Id"])
+        if not r or b.get("Name") in KATEGORIEN:
             continue
-        c = cfg.get("tmdb:" + tmdb(e)) or cfg.get("id:" + i) or {}
+        c = dict(cfg_reihen.get(r.get("name")) or {})
+        c.setdefault("titel", r.get("name") or b.get("Name"))
+        # Logo: das eines Films der Reihe („logo“ = Nummer in der Reihenfolge ab 1, „quelle“ = Filmname, „teil“ = nur dieser
+        # Ausschnitt davon, damit „Die Dunkle Bedrohung“ o. ä. wegfällt), sonst steht der Name der Reihe da
+        n = c.get("logo") or 0
+        quelle = nach_id.get(r["filme"][n - 1]) if 0 < n <= len(r.get("filme") or []) else None
+        if c.get("quelle"):
+            quelle = next((f for f in filme if (f.get("Name") or "").startswith(c["quelle"])), None)
+        dran.append((b, c, quelle))
+    n, fehler = 0, []
+    for e, c, quelle in dran:
+        i = e["Id"]
+        if nur and i not in nur and i[:6] not in nur:
+            continue
         bd = (e.get("BackdropImageTags") or [""])[0]
-        lo = (e.get("ImageTags") or {}).get("Logo") or ""
-        sig = json.dumps([c, "" if c.get("bild") else bd, lo, 3], sort_keys=True)
+        lo = ((quelle or {}).get("ImageTags") or {}).get("Logo") or ""
+        x = fokus.get(i) or {}
+        aus = ausschnitt(x) if not c.get("bild") and x.get("b") == bd and not c.get("fokus") else None
+        sig = json.dumps([c, "" if c.get("bild") else bd, lo, 3] + ([aus, 5] if not c.get("bild") else []), sort_keys=True)
         ziel = os.path.join(KACHELN, i + ".jpg")
         if not alle and not nur and merk.get(i) == sig and os.path.exists(ziel):
             continue
+        if hoechstens and n >= hoechstens:
+            break
         try:
+            while kp._frei_mb() < 450:
+                time.sleep(10)
             if c.get("bild"):
                 roh = _holen(c["bild"], key)
             elif bd:
-                roh = _holen("/Items/{}/Images/Backdrop/0?maxWidth=1920&quality=92&tag={}".format(i, bd), key)
+                roh = _holen("/Items/{}/Images/Backdrop/0?fillWidth=1920&quality=85&tag={}".format(i, bd), key)
             else:
                 fehler.append(e.get("Name"))
                 continue
             logo = None
             if lo and not c.get("ohne_logo"):
-                logo = Image.open(io.BytesIO(_holen("/Items/{}/Images/Logo?maxWidth=900&quality=96&tag={}".format(i, lo), key)))
-            im = kachel_bauen(Image.open(io.BytesIO(roh)), logo, c.get("titel") or e.get("Name") or "", tuple(c.get("fokus") or (0.5, 0.38)),
-                              float(c.get("zoom") or 1.0), float(c.get("hell") or 1.0), bool(c.get("weiss")))
+                logo = Image.open(io.BytesIO(_holen("/Items/{}/Images/Logo?fillHeight=220&quality=90&tag={}".format(quelle["Id"], lo), key))).convert("RGBA")
+                if c.get("teil"):
+                    k = logo.getchannel("A").point(lambda a: 255 if a > 24 else 0).getbbox()
+                    t, bb, bh = c["teil"], k[2] - k[0], k[3] - k[1]
+                    logo = logo.crop((round(k[0] + t[0] * bb), round(k[1] + t[1] * bh), round(k[0] + t[2] * bb), round(k[1] + t[3] * bh)))
+            fo, zo = aus or (tuple(c.get("fokus") or (0.5, 0.38)), float(c.get("zoom") or 1.0))
+            im = kachel_bauen(Image.open(io.BytesIO(roh)), logo, c.get("titel") or e.get("Name") or "", fo, zo, float(c.get("hell") or 1.0), bool(c.get("weiss")))
             im.save(ziel + ".tmp", "JPEG", quality=88, optimize=True, progressive=False)
             os.replace(ziel + ".tmp", ziel)
             merk[i] = sig
             n += 1
+            if n % 25 == 0:
+                kp.schreiben(merk_p, merk)
+                if not still:
+                    print("  {} Kacheln {}".format(n, time.strftime("%H:%M:%S")), flush=True)
+            time.sleep(0.08)
         except Exception as ex:
             fehler.append("{} ({})".format(e.get("Name"), str(ex)[:60]))
     kp.schreiben(merk_p, merk)
@@ -457,4 +595,5 @@ if __name__ == "__main__":
     elif a[0] == "katalog":
         befehl_katalog()
     elif a[0] == "kacheln":
-        befehl_kacheln("--alle" in a, a[a.index("--nur") + 1].split(",") if "--nur" in a else None)
+        befehl_kacheln("--alle" in a, a[a.index("--nur") + 1].split(",") if "--nur" in a else None,
+                       hoechstens=int(a[a.index("--max") + 1]) if "--max" in a else 0)
