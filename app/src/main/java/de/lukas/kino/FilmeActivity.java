@@ -73,6 +73,7 @@ public class FilmeActivity extends Activity {
         FARBEN.put("Horror", 0xFF4A0F5E);
         FARBEN.put("Thriller", 0xFF3B414B);
         FARBEN.put("Science-Fiction", 0xFF1592C4);
+        FARBEN.put("Space", 0xFF3A2C86);                    // Weltraumfilme, seit 23.12.2026 (Wunsch Lukas)
         FARBEN.put("Krimi", 0xFF1D438F);
         FARBEN.put("Drama", 0xFF8E2345);
         FARBEN.put("Abenteuer", 0xFF2E8B3F);
@@ -123,6 +124,7 @@ public class FilmeActivity extends Activity {
         // Raster (Fotos wie in Plex): jede Reihe ist eine Zeile der Wand, fokus = Spalte
         boolean raster;
         boolean poster;           // Wand aus Film-Postern (Kategorie, Filmreihe, Sammlungen, Gesehen) statt Fotos
+        boolean quer;             // Poster-Wand im Netflix-Stil: Querformat-Kacheln mit Logo (Test bei Horror, 23.12.2026)
         int spalten, kw, kh, luecke;
         float kopfAnim = 1f;      // 1 = grosser Kopf (erste Zeile), 0 = kleine Zeile ganz oben
         String kopfInfo = "";     // Zeile unter dem Namen (Zeitraum, Anzahl)
@@ -144,14 +146,17 @@ public class FilmeActivity extends Activity {
     /** Kategorie mit gezeichneter Szene: in der ersten Zeile gehört das obere Drittel dem Bild (Wunsch Lukas 16.11.2026). */
     static final int SZENE_OBEN_GROSS = 372;
 
-    /** Baut eine Poster-Wand: Filme (und Filmreihen-Kacheln) zeilenweise, 9 nebeneinander. */
+    // Querformat-Wand (Netflix-Stil): 5 Kacheln 16:9 nebeneinander, das Logo steht im Bild immer an derselben Stelle
+    static final int QUER_SPALTEN = 5, QUER_W = 334, QUER_H = 188, QUER_LUECKE = 20;
+
+    /** Baut eine Poster-Wand: Filme (und Filmreihen-Kacheln) zeilenweise, 9 nebeneinander (Querformat: 5). */
     static void posterWandFuellen(Seite s, List<JSONObject> eintraege) {
         s.raster = true;
         s.poster = true;
-        s.spalten = POSTER_SPALTEN;
-        s.kw = POSTER_W;
-        s.kh = POSTER_H;
-        s.luecke = POSTER_LUECKE;
+        s.spalten = s.quer ? QUER_SPALTEN : POSTER_SPALTEN;
+        s.kw = s.quer ? QUER_W : POSTER_W;
+        s.kh = s.quer ? QUER_H : POSTER_H;
+        s.luecke = s.quer ? QUER_LUECKE : POSTER_LUECKE;
         s.reihen.clear();
         for (int i = 0; i < eintraege.size(); i += s.spalten) {
             Reihe r = new Reihe("", null, POSTER);
@@ -223,8 +228,10 @@ public class FilmeActivity extends Activity {
     private final ExecutorService netz = Executors.newFixedThreadPool(2);
     // Titelbilder der Foto-Ordner eigen, damit sie das Öffnen von Ordnern und Reihen nicht ausbremsen
     private final ExecutorService bildSuche = Executors.newFixedThreadPool(2);
+    // Rechnen (weichzeichnen) und der große Katalog laufen eigen, damit sie das Öffnen von Seiten nie aufhalten (23.12.2026)
+    private final ExecutorService rechnen = Executors.newSingleThreadExecutor(), vorrat = Executors.newSingleThreadExecutor();
     private SharedPreferences titelSpeicher;
-    private final Merkliste merkliste = new Merkliste();
+    private static final Merkliste merkliste = new Merkliste();   // bleibt zwischen zwei Besuchen im Speicher
     private KinoHa.Waechter auftrag;   // Film vom Dashboard starten (Skript 01g)
     private String[] detailTrailer;          // {youtubeId, titel} zum Film in der Detailansicht
     private String detailTrailerId;
@@ -238,9 +245,6 @@ public class FilmeActivity extends Activity {
     private Seite seite = new Seite("");
     // Filmreihen (Star Wars, Eberhofer …): Jellyfin-Sammlungen, die keine Genre-Kategorie sind (seit 16.11.2026)
     private volatile List<JSONObject> filmreihen = new ArrayList<>();
-    private volatile boolean filmreihenBekannt;
-    private volatile Map<String, JSONObject> reiheVonFilm;   // Film-Id → Filmreihe
-    private volatile long reiheVonFilmZeit;
     private String filmeId, serienId, fotosId;
 
     private String qcCode, qcSecret, fehlerText;
@@ -275,9 +279,7 @@ public class FilmeActivity extends Activity {
 
     // Suche
     private final StringBuilder suchText = new StringBuilder();
-    private List<JSONObject> suchIndex;
     private final List<JSONObject> treffer = new ArrayList<>();
-    private boolean suchIndexLaedt;
     private int tasteZeile, tasteSpalte, trefferFokus;
     private boolean inTreffern;
     private Ansicht sucheZurueck = Ansicht.LISTE;
@@ -308,6 +310,7 @@ public class FilmeActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         jf = Jellyfin.get(this);
         bilder = Bilder.get(jf);
+        bilder.platte(getCacheDir());
         titelSpeicher = getSharedPreferences("lukaskino_titelbilder2", MODE_PRIVATE);
         buehne = new Buehne(this);
         setContentView(buehne);
@@ -347,7 +350,8 @@ public class FilmeActivity extends Activity {
             buehne.leisteFokusY = -1;
             buehne.invalidate();
         }
-        if (jf.angemeldet() && SystemClock.uptimeMillis() - familieZeit > 180_000) netz.execute(this::familieLaden);
+        if (jf.angemeldet() && familieZeit > 0 && SystemClock.uptimeMillis() - familieZeit > 180_000) netz.execute(this::familieLaden);
+        if (jf.angemeldet() && familieZeit > 0) katalogLaden(20 * 60_000L);
         auftrag.an();
     }
 
@@ -363,6 +367,9 @@ public class FilmeActivity extends Activity {
         h.removeCallbacksAndMessages(null);
         netz.shutdownNow();
         bildSuche.shutdownNow();
+        rechnen.shutdownNow();
+        vorrat.shutdownNow();
+        suchFaden.shutdownNow();
         super.onDestroy();
     }
 
@@ -424,27 +431,157 @@ public class FilmeActivity extends Activity {
 
     // ------------------------------------------------------------------ Laden der Bereiche
 
+    // Letzter Stand der Filme-Startseite (bleibt, solange die App im Speicher ist): beim nächsten Öffnen steht sie sofort da
+    private static JSONArray vorWeiter, vorNeu, vorSamml;
+    private static String vorFilme, vorSerien, vorFotos;
+
     private void laden() {
+        if (vorNeu != null && vorSamml != null && vorWeiter != null) {
+            // schon einmal geladen: sofort zeigen, danach still auffrischen
+            filmeId = vorFilme;
+            serienId = vorSerien;
+            fotosId = vorFotos;
+            zeigeStart(Bereich.FILME, filmeSeiteAus(vorWeiter, vorNeu, vorSamml));
+            netz.execute(() -> {
+                try {
+                    startHolen();
+                    h.post(this::startAuffrischen);
+                } catch (Exception e) {
+                    if (!jf.angemeldet()) h.post(this::anmelden);
+                }
+                nachStart();
+            });
+            return;
+        }
         ansicht = Ansicht.LADEN;
         buehne.invalidate();
         netz.execute(() -> {
             try {
-                JSONArray views = jf.bibliotheken();
-                for (int i = 0; i < views.length(); i++) {
-                    JSONObject v = views.getJSONObject(i);
-                    String typ = v.optString("CollectionType");
-                    if ("movies".equals(typ)) filmeId = v.optString("Id");
-                    else if ("tvshows".equals(typ)) serienId = v.optString("Id");
-                    else if ("homevideos".equals(typ) || "photos".equals(typ)) fotosId = v.optString("Id");
-                }
-                familieLaden(); // Bewertungen, Merkliste und Empfohlen aus Home Assistant
-                Seite s = filmeSeite();
-                h.post(() -> zeigeStart(Bereich.FILME, s));
+                startHolen();
+                h.post(() -> zeigeStart(Bereich.FILME, filmeSeiteAus(vorWeiter, vorNeu, vorSamml)));
+                nachStart();
             } catch (Exception e) {
                 if (!jf.angemeldet()) h.post(this::anmelden);
                 else fehler("Jellyfin ist nicht erreichbar");
             }
         });
+    }
+
+    /** Alles für die Filme-Startseite holen, die Abfragen laufen gleichzeitig (vorher nacheinander). Blockiert. */
+    private void startHolen() throws Exception {
+        final Exception[] fehler = new Exception[1];
+        final ExecutorService p = Executors.newFixedThreadPool(5);
+        try {
+            List<java.util.concurrent.Future<?>> l = new ArrayList<>();
+            l.add(p.submit(() -> {
+                try {
+                    JSONArray views = jf.bibliotheken();
+                    for (int i = 0; i < views.length(); i++) {
+                        JSONObject v = views.getJSONObject(i);
+                        String typ = v.optString("CollectionType");
+                        if ("movies".equals(typ)) vorFilme = filmeId = v.optString("Id");
+                        else if ("tvshows".equals(typ)) vorSerien = serienId = v.optString("Id");
+                        else if ("homevideos".equals(typ) || "photos".equals(typ)) vorFotos = fotosId = v.optString("Id");
+                    }
+                } catch (Exception e) {
+                    fehler[0] = e;
+                }
+            }));
+            l.add(p.submit(() -> {
+                try {
+                    vorNeu = jf.neu();
+                } catch (Exception e) {
+                    fehler[0] = e;
+                }
+            }));
+            l.add(p.submit(() -> {
+                try {
+                    vorSamml = jf.sammlungen();
+                } catch (Exception e) {
+                    fehler[0] = e;
+                }
+            }));
+            l.add(p.submit(FilmeActivity::reihenInfoLaden));
+            // Gesehen und Merkliste gehören zur Startseite, die übrigen Familien-Daten kommen danach (nachStart)
+            l.add(p.submit(() -> {
+                try {
+                    Familie.laden();
+                    Gesehen.ausHa(jf);
+                    merkliste.ausHa(jf);
+                } catch (Exception ignored) {
+                    // ohne Bewertungen weiter
+                }
+            }));
+            for (java.util.concurrent.Future<?> f : l) {
+                try {
+                    f.get(12, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (java.util.concurrent.TimeoutException spaet) {
+                    // Familien-Daten hängen: Seite trotzdem zeigen
+                }
+            }
+            vorWeiter = jf.weiterschauen();   // erst jetzt: braucht „Gesehen“
+        } finally {
+            p.shutdown();
+        }
+        if (fehler[0] != null) throw fehler[0];
+        if (vorNeu == null || vorSamml == null) throw new Exception("unvollständig");
+    }
+
+    /** Was die Startseite nicht sofort braucht: Empfohlen, Meldungen und der große Katalog (Kategorien, Suche). */
+    private void nachStart() {
+        familieLaden();
+        h.postDelayed(() -> katalogLaden(5 * 60_000L), 250);
+    }
+
+    /** Katalog laden, wenn er fehlt oder älter ist. Läuft im Hintergrund, danach öffnen Kategorien und Suche sofort. */
+    private void katalogLaden(final long aelterAls) {
+        if (!Katalog.aelterAls(aelterAls) || vorrat.isShutdown()) return;
+        vorrat.execute(() -> {
+            if (!Katalog.aelterAls(aelterAls)) return;
+            try {
+                if (!Katalog.laden(jf)) return;
+                h.post(() -> {
+                    if (ansicht == Ansicht.SUCHE) suchenJetzt();
+                    nachladen();
+                    buehne.invalidate();
+                });
+            } catch (Exception ignored) {
+                // dann wie bisher über Jellyfin, beim nächsten Mal neu
+            }
+        });
+    }
+
+    /** Frisch geholte Startseite einsetzen, ohne dass etwas springt: gleiche Reihen, neuer Inhalt. */
+    private void startAuffrischen() {
+        final Seite start = startseiten.get(Bereich.FILME);
+        if (start == null) return;
+        List<JSONObject> wl = new ArrayList<>();
+        for (int i = 0; i < vorWeiter.length(); i++) if (vorWeiter.optJSONObject(i) != null) wl.add(vorWeiter.optJSONObject(i));
+        liveEinsetzen(wl);
+        Seite frisch = filmeSeiteAus(vorWeiter, vorNeu, vorSamml);
+        for (Reihe r : start.reihen) {
+            if (!"Neu".equals(r.titel) && !"Kategorien".equals(r.titel)) continue;
+            for (Reihe n : frisch.reihen) {
+                if (!r.titel.equals(n.titel) || gleicheIds(r.eintraege, n.eintraege)) continue;
+                r.eintraege.clear();
+                r.eintraege.addAll(n.eintraege);
+                r.fokus = Math.min(r.fokus, Math.max(0, r.eintraege.size() - 1));
+            }
+        }
+        if (seite == start) {
+            nachladen();
+            fokusGeaendert();
+        }
+        buehne.invalidate();
+    }
+
+    private static boolean gleicheIds(List<JSONObject> a, List<JSONObject> b) {
+        if (a.size() != b.size()) return false;
+        for (int i = 0; i < a.size(); i++) {
+            if (!a.get(i).optString("Id").equals(b.get(i).optString("Id"))) return false;
+            if (a.get(i).optInt("ChildCount", 0) != b.get(i).optInt("ChildCount", 0)) return false;
+        }
+        return true;
     }
 
     /** Bereich wechseln (Seitenleiste). Startseiten werden einmal geladen und dann gemerkt. */
@@ -485,11 +622,12 @@ public class FilmeActivity extends Activity {
     }
 
     private Seite filmeSeite() throws Exception {
+        startHolen();
+        return filmeSeiteAus(vorWeiter, vorNeu, vorSamml);
+    }
+
+    private Seite filmeSeiteAus(JSONArray weiter, JSONArray neu, JSONArray samml) {
         Seite s = new Seite("Filme");
-        JSONArray weiter = jf.weiterschauen();
-        JSONArray neu = jf.neu();
-        JSONArray samml = jf.sammlungen();
-        reihenInfoLaden();
         // Weiterschauen und Merkliste in einer Reihe (Wunsch Lukas 21.11.2026): links was man weiterschauen kann,
         // rechts daneben die Merkliste. Den Merkliste-Teil hängt liveEinsetzen() an (auch nach jeder Änderung).
         Reihe wr = reihe("Weiterschauen", weiter, POSTER);
@@ -506,8 +644,6 @@ public class FilmeActivity extends Activity {
             else reihenL.add(alsFilmreihe(k));
         }
         filmreihen = reihenL;
-        filmreihenBekannt = true;
-        reiheVonFilm = null;
         if (!genres.isEmpty() || !reihenL.isEmpty() || Gesehen.anzahl() > 0 || qk) {
             Reihe kat = reiheAus("Kategorien", genres, POSTER);
             if (!reihenL.isEmpty()) kat.eintraege.add(0, sammlungenKachel(reihenL.size()));
@@ -552,9 +688,10 @@ public class FilmeActivity extends Activity {
     /** Bewertungen, Merkliste und Empfohlen aus Home Assistant holen (blockiert – im Hintergrund). */
     private void familieLaden() {
         try {
-            Familie.laden();
+            if (familieZeit > 0 || Familie.roh() == null) Familie.laden();   // beim Start hat startHolen() sie gerade geholt
             familieZeit = SystemClock.uptimeMillis();
         } catch (Exception ignored) {
+            familieZeit = 1;
             return; // ohne Bewertungen weiter
         }
         boolean m = false, e = false, g = false;
@@ -839,6 +976,12 @@ public class FilmeActivity extends Activity {
         return e == null ? null : reihenInfo.optJSONObject(e.optString("Id"));
     }
 
+    /** Name einer Filmreihe zu ihrer Jellyfin-ID (für die Suche: „Eberhofer“, „Marvel“) oder leer. */
+    static String reihenNameZu(String id) {
+        JSONObject ri = id == null ? null : reihenInfo.optJSONObject(id);
+        return ri == null ? "" : ri.optString("name");
+    }
+
     /** Name einer Filmreihe ohne das angehängte „Filmreihe“ bzw. „Collection“ von TMDb. */
     static String reihenName(JSONObject e) {
         JSONObject ri = reiheInfo(e);
@@ -861,34 +1004,15 @@ public class FilmeActivity extends Activity {
         return o;
     }
 
-    /** Film-Id → Filmreihe. Wird 10 Minuten gemerkt. Nur im Netz-Faden aufrufen. */
+    /** Film-Id → Filmreihe, aus reihen.json vom Pi (steht schon im Speicher). Früher wurde dafür jede der 64 Filmreihen
+     *  einzeln bei Jellyfin abgefragt – darum dauerte die erste Kategorie so lange (Meldung Lukas 23.12.2026). */
     private Map<String, JSONObject> filmreihenMitglieder() {
-        Map<String, JSONObject> m = reiheVonFilm;
-        if (m != null && SystemClock.uptimeMillis() - reiheVonFilmZeit < 600_000) return m;
-        m = new HashMap<>();
-        try {
-            List<JSONObject> l = filmreihen;
-            if (!filmreihenBekannt) {
-                // Startseite noch nicht geladen: Sammlungen selbst holen
-                JSONArray a = jf.sammlungen();
-                l = new ArrayList<>();
-                for (int i = 0; i < a.length(); i++) {
-                    JSONObject k = a.optJSONObject(i);
-                    if (k != null && !istGenre(k)) l.add(alsFilmreihe(k));
-                }
-            }
-            for (JSONObject fr : l) {
-                JSONArray kinder = jf.inhalt(fr.optString("Id"));
-                for (int i = 0; i < kinder.length(); i++) {
-                    JSONObject o = kinder.optJSONObject(i);
-                    if (o != null) m.put(o.optString("Id"), fr);
-                }
-            }
-        } catch (Exception e) {
-            return m;   // ohne Filmreihen weiter, beim nächsten Mal neu versuchen
+        Map<String, JSONObject> m = new HashMap<>();
+        for (JSONObject fr : filmreihen) {
+            JSONObject ri = reiheInfo(fr);
+            JSONArray f = ri != null ? ri.optJSONArray("filme") : null;
+            for (int i = 0; f != null && i < f.length(); i++) m.put(f.optString(i), fr);
         }
-        reiheVonFilm = m;
-        reiheVonFilmZeit = SystemClock.uptimeMillis();
         return m;
     }
 
@@ -1442,7 +1566,7 @@ public class FilmeActivity extends Activity {
                 for (int i : new int[]{s.akt + d, s.akt - d}) {
                     if (i < 0 || i >= s.reihen.size() || (i < s.akt && d > 2)) continue;
                     for (JSONObject o : s.reihen.get(i).eintraege) {
-                        String vorab = s.poster ? kartenUrl(o, POSTER) : rasterUrl(o);
+                        String vorab = s.quer ? querUrl(o) : s.poster ? kartenUrl(o, POSTER) : rasterUrl(o);
                         if (vorab != null) bilder.laden(vorab, (u, bm) -> buehne.invalidate());
                     }
                 }
@@ -1451,6 +1575,13 @@ public class FilmeActivity extends Activity {
         for (int i = Math.max(0, s.akt - 1); i < Math.min(s.reihen.size(), s.akt + 3); i++) {
             final Reihe r = s.reihen.get(i);
             if (r.geladen || r.laedt || r.quelle == null) continue;
+            List<JSONObject> da = ausKatalog(s, r);
+            if (da != null) {
+                for (JSONObject o : da) if (s.ohneFilter || !Gesehen.hat(o)) r.eintraege.add(o);
+                r.geladen = true;
+                if (seite == s && i == s.akt) h.post(this::fokusGeaendert);
+                continue;
+            }
             r.laedt = true;
             netz.execute(() -> {
                 try {
@@ -1475,6 +1606,26 @@ public class FilmeActivity extends Activity {
             int von = Math.max(0, r.fokus - 2), bis = Math.min(r.eintraege.size(), r.fokus + 9);
             for (int k = von; k < bis; k++) bilder.laden(kartenUrl(r.eintraege.get(k), r.form), (u, bm) -> buehne.invalidate());
         }
+    }
+
+    /** Inhalt einer Reihe der Startseite direkt aus dem Speicher (oder null, dann holt ihn holen() vom Pi). */
+    private List<JSONObject> ausKatalog(Seite s, Reihe r) {
+        Katalog.Stand k = Katalog.stand();
+        if (k == null || r.quelle == null) return null;
+        if ("@alle".equals(r.quelle)) {
+            List<JSONObject> l = new ArrayList<>();
+            for (JSONObject o : k.alle) if ("Movie".equals(typ(o))) l.add(o);
+            return l;
+        }
+        if (!r.quelle.startsWith("samml:") || !FARBEN.containsKey(r.titel)) return null;
+        List<JSONObject> l = Katalog.inKategorie(r.titel);
+        if (l != null) nachErscheinen(l);
+        return l;
+    }
+
+    /** Neueste zuerst (so sortiert Jellyfin die Reihen auch). */
+    private static void nachErscheinen(List<JSONObject> l) {
+        l.sort((a, b) -> b.optString("PremiereDate", b.optString("ProductionYear", "")).compareTo(a.optString("PremiereDate", a.optString("ProductionYear", ""))));
     }
 
     private JSONArray holen(String quelle) throws Exception {
@@ -1502,6 +1653,7 @@ public class FilmeActivity extends Activity {
             try {
                 JSONObject frisch = zuletzt != null ? jf.film(zuletzt) : f != null ? jf.film(f.optString("Id")) : null;
                 JSONArray weiter = b == Bereich.SERIEN ? jf.serienWeiterschauen() : jf.weiterschauen();
+                if (b == Bereich.FILME) vorWeiter = weiter;
                 h.post(() -> {
                     if (frisch != null && "Movie".equals(typ(frisch)) && quote >= Gesehen.GRENZE) {
                         // ab 80 %: bei diesem Profil gesehen, und fragen, wie er gefallen hat
@@ -1520,6 +1672,7 @@ public class FilmeActivity extends Activity {
                     }
                     if (frisch != null) {
                         ersetzen(frisch);
+                        Katalog.ersetzen(frisch);
                         merkliste.ersetzen(frisch);
                         Empfohlen.ersetzen(frisch);
                         if (detailEintrag != null && frisch.optString("Id").equals(detailEintrag.optString("Id")))
@@ -1668,13 +1821,14 @@ public class FilmeActivity extends Activity {
             setzeHintergrund(weichBild, 0);
             return;
         }
+        nachbarnVorab();
         bilder.laden(url, (u, bm) -> {
             if (!u.equals(bildUrl) || bm == null) return;
             if (!weich) {
                 setzeHintergrund(bm, 0, genre);
                 return;
             }
-            netz.execute(() -> {
+            if (!rechnen.isShutdown()) rechnen.execute(() -> {
                 Bitmap w;
                 try {
                     w = Glas.verwischen(bm);
@@ -1697,6 +1851,22 @@ public class FilmeActivity extends Activity {
             });
         });
     };
+
+    /** Hintergrund und Logo der beiden Nachbarn schon einmal auf das Gerät holen – beim Weiterblättern sind sie dann sofort da. */
+    private void nachbarnVorab() {
+        if (ansicht != Ansicht.LISTE || seite.raster) return;
+        Reihe r = aktuelle();
+        if (r == null) return;
+        for (int d : new int[]{1, 2, -1}) {
+            int i = r.fokus + d;
+            if (i < 0 || i >= r.eintraege.size()) continue;
+            JSONObject e = r.eintraege.get(i);
+            if (!"Movie".equals(typ(e))) continue;
+            if (Jellyfin.hintergrundTag(e) != null) bilder.vorab(hintergrundUrl(e));
+            String l = logoUrlFuer(e);
+            if (l != null) bilder.vorab(l);
+        }
+    }
 
     /** Poster-Wand einer Genre-Kategorie mit gezeichneter Szene. Hängt nur an der Seite, nicht am gerade geladenen Bild –
      *  sonst sprang die Wand beim Öffnen einer Filmreihe aus einer Kategorie erst tief und dann hoch (Meldung Lukas 21.11.2026). */
@@ -1772,8 +1942,8 @@ public class FilmeActivity extends Activity {
         farbeNeu = farbe;
         ueberblendStart = SystemClock.uptimeMillis();
         final Bitmap quelle = b;
-        if (quelle != null) {
-            netz.execute(() -> {
+        if (quelle != null && !rechnen.isShutdown()) {
+            rechnen.execute(() -> {
                 Bitmap u;
                 try {
                     u = Glas.verwischen(quelle);
@@ -1808,7 +1978,7 @@ public class FilmeActivity extends Activity {
                 }
             });
         }
-        h.postDelayed(hintergrundLaden, 220);
+        h.postDelayed(hintergrundLaden, 130);
         buehne.invalidate();
     }
 
@@ -1848,6 +2018,15 @@ public class FilmeActivity extends Activity {
             if (sid != null && stag != null) return Jellyfin.poster(sid, stag, 330);
         }
         return null;
+    }
+
+    /** Bild einer Querformat-Kachel: fertig vom Pi, sonst das Szenenbild des Films. */
+    String querUrl(JSONObject e) {
+        if (e == null) return null;
+        String id = e.optString("Id"), q = Katalog.querKachel(id);
+        if (q != null) return q;
+        String tag = Jellyfin.hintergrundTag(e);
+        return tag != null ? Jellyfin.szene(id, tag, 640) : kartenUrl(e, POSTER);
     }
 
     /** Bild einer Kachel in der Wand: kleiner als in den Reihen, damit viele in den Speicher passen. */
@@ -1913,7 +2092,7 @@ public class FilmeActivity extends Activity {
         boolean medien = k == KeyEvent.KEYCODE_MEDIA_PLAY || k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE;
 
         // Tastatur (Handy-App, echte Tastatur) tippt direkt in die Suche
-        if (ansicht == Ansicht.SUCHE && !leiste) {
+        if (ansicht == Ansicht.SUCHE && !leiste && !bew) {
             if (k == KeyEvent.KEYCODE_DEL) {
                 loeschen();
                 return true;
@@ -2244,58 +2423,24 @@ public class FilmeActivity extends Activity {
         neu.kopf = s;
         neu.raster = true;
         neu.poster = true;
+        neu.quer = !istReihe && Katalog.istQuer(s.optString("Name"));
+        // Seit 23.12.2026 steht der Inhalt schon im Speicher (Katalog): die Wand ist sofort da, ohne Platzhalter
+        JSONObject ri = istReihe ? reiheInfo(s) : null;
+        List<JSONObject> da = istReihe ? Katalog.zu(ri != null ? ri.optJSONArray("filme") : null) : Katalog.inKategorie(s.optString("Name"));
+        if (da != null) {
+            wandFuellen(neu, s, istReihe, da);
+            neueSeite(neu);
+            nachladen();
+            return;
+        }
         neueSeite(neu);
         netz.execute(() -> {
             try {
                 final JSONArray roh = jf.inhalt(id);
-                final Map<String, JSONObject> zuReihe = istReihe ? new HashMap<String, JSONObject>() : filmreihenMitglieder();
                 h.post(() -> {
-                    List<JSONObject> filme = new ArrayList<>();
-                    for (int k = 0; k < roh.length(); k++) {
-                        JSONObject o = roh.optJSONObject(k);
-                        if (o != null && (istReihe || !Gesehen.hat(o))) filme.add(o);
-                    }
-                    List<JSONObject> wand = new ArrayList<>();
-                    int reihenN = 0;
-                    JSONObject ri = istReihe ? reiheInfo(s) : null;
-                    JSONArray ord = ri != null ? ri.optJSONArray("filme") : null;
-                    if (istReihe && ord != null && ord.length() > 0) {
-                        // Reihenfolge vom Pi: nach Episode (Star Wars I, II, III …), sonst nach Erscheinen (21.11.2026)
-                        Map<String, Integer> pos = new HashMap<>();
-                        for (int k = 0; k < ord.length(); k++) pos.put(ord.optString(k), k);
-                        for (int k = filme.size() - 1; k >= 0; k--) wand.add(filme.get(k));
-                        wand.sort((x, y) -> Integer.compare(pos.getOrDefault(x.optString("Id"), 9999), pos.getOrDefault(y.optString("Id"), 9999)));
-                    } else if (istReihe) {
-                        // Jellyfin liefert die neuesten zuerst – eine Filmreihe beginnt man beim ersten Teil
-                        for (int k = filme.size() - 1; k >= 0; k--) wand.add(filme.get(k));
-                    } else {
-                        Map<String, Integer> zahl = new HashMap<>();
-                        for (JSONObject o : filme) {
-                            JSONObject fr = zuReihe.get(o.optString("Id"));
-                            if (fr != null) zahl.merge(fr.optString("Id"), 1, Integer::sum);
-                        }
-                        Set<String> drin = new HashSet<>();
-                        List<JSONObject> rest = new ArrayList<>();
-                        for (JSONObject o : filme) {
-                            JSONObject fr = zuReihe.get(o.optString("Id"));
-                            Integer z = fr == null ? null : zahl.get(fr.optString("Id"));
-                            if (fr != null && z != null && z >= 2) {
-                                if (drin.add(fr.optString("Id"))) wand.add(fr);
-                            } else rest.add(o);
-                        }
-                        reihenN = wand.size();
-                        wand.sort((x, y) -> reihenName(x).compareToIgnoreCase(reihenName(y)));
-                        rest.sort((x, y) -> Double.compare(y.optDouble("CommunityRating", 0), x.optDouble("CommunityRating", 0)));
-                        // Filmreihen ganz unten nach den Filmen, nicht mehr vorne dazwischen (Wunsch Lukas 22.11.2026)
-                        rest.addAll(wand);
-                        wand.clear();
-                        wand.addAll(rest);
-                    }
-                    posterWandFuellen(neu, wand);
-                    int n = wand.size() - reihenN;
-                    neu.kopfInfo = (n == 1 ? "1 Film" : n + " Filme")
-                            + (reihenN > 0 ? "   ·   " + (reihenN == 1 ? "1 Filmreihe" : reihenN + " Filmreihen") : "");
-                    if (wand.isEmpty()) neu.leer = roh.length() > 0 ? "Alles schon gesehen" : "Keine Filme";
+                    List<JSONObject> l = new ArrayList<>();
+                    for (int k = 0; k < roh.length(); k++) if (roh.optJSONObject(k) != null) l.add(roh.optJSONObject(k));
+                    wandFuellen(neu, s, istReihe, l);
                     if (seite == neu) {
                         nachladen();
                         fokusGeaendert();
@@ -2304,6 +2449,75 @@ public class FilmeActivity extends Activity {
             } catch (Exception ignored) {
             }
         });
+    }
+
+    /** Poster-Wand einer Kategorie oder Filmreihe zusammenstellen. alle = ihre Filme (Reihenfolge egal). */
+    private void wandFuellen(Seite neu, JSONObject s, boolean istReihe, List<JSONObject> alle) {
+        List<JSONObject> filme = new ArrayList<>();
+        for (JSONObject o : alle) if (istReihe || !Gesehen.hat(o)) filme.add(o);
+        List<JSONObject> wand = new ArrayList<>();
+        int reihenN = 0;
+        JSONObject ri = istReihe ? reiheInfo(s) : null;
+        JSONArray ord = ri != null ? ri.optJSONArray("filme") : null;
+        if (istReihe) {
+            // eine Filmreihe beginnt man beim ersten Teil
+            nachErscheinen(filme);
+            Collections.reverse(filme);
+            wand.addAll(filme);
+            if (ord != null && ord.length() > 0) {
+                // Reihenfolge vom Pi: nach Episode (Star Wars I, II, III …), sonst nach Erscheinen (21.11.2026)
+                Map<String, Integer> pos = new HashMap<>();
+                for (int k = 0; k < ord.length(); k++) pos.put(ord.optString(k), k);
+                wand.sort((x, y) -> Integer.compare(pos.getOrDefault(x.optString("Id"), 9999), pos.getOrDefault(y.optString("Id"), 9999)));
+            }
+        } else {
+            Map<String, JSONObject> zuReihe = neu.quer ? new HashMap<>() : filmreihenMitglieder();   // Querformat: jeder Film einzeln
+            Map<String, Integer> zahl = new HashMap<>();
+            for (JSONObject o : filme) {
+                JSONObject fr = zuReihe.get(o.optString("Id"));
+                if (fr != null) zahl.merge(fr.optString("Id"), 1, Integer::sum);
+            }
+            Set<String> drin = new HashSet<>();
+            List<JSONObject> rest = new ArrayList<>();
+            for (JSONObject o : filme) {
+                JSONObject fr = zuReihe.get(o.optString("Id"));
+                Integer z = fr == null ? null : zahl.get(fr.optString("Id"));
+                if (fr != null && z != null && z >= 2) {
+                    if (drin.add(fr.optString("Id"))) wand.add(fr);
+                } else rest.add(o);
+            }
+            reihenN = wand.size();
+            wand.sort((x, y) -> reihenName(x).compareToIgnoreCase(reihenName(y)));
+            rest.sort((x, y) -> Double.compare(note(y), note(x)));
+            // Filmreihen ganz unten nach den Filmen, nicht mehr vorne dazwischen (Wunsch Lukas 22.11.2026)
+            rest.addAll(wand);
+            wand.clear();
+            wand.addAll(rest);
+        }
+        posterWandFuellen(neu, wand);
+        int n = wand.size() - reihenN;
+        neu.kopfInfo = (n == 1 ? "1 Film" : n + " Filme")
+                + (reihenN > 0 ? "   ·   " + (reihenN == 1 ? "1 Filmreihe" : reihenN + " Filmreihen") : "");
+        if (wand.isEmpty()) neu.leer = !alle.isEmpty() ? "Alles schon gesehen" : "Keine Filme";
+    }
+
+    /** Bewertung aus TMDB. Eine glatte 10 (oder fast) stammt immer von ein, zwei Leuten und zählt nicht – sonst stand z. B.
+     *  „Eiszeit“ mit 10,0 ganz vorne (23.12.2026). 0 = keine brauchbare Bewertung. */
+    static double note(JSONObject e) {
+        double n = e == null ? 0 : e.optDouble("CommunityRating", 0);
+        return Double.isNaN(n) || n > 9.2 ? 0 : n;
+    }
+
+    /** Auflösung der Datei, wie man sie kennt: 4K, 1080p, 720p, 576p (DVD), 480p. Zählt die Breite, weil Kinoformate oben und
+     *  unten beschnitten sind (1920x800 ist 1080p). null = unbekannt. */
+    static String aufloesung(JSONObject e) {
+        int b = e.optInt("Width", 0), hh = e.optInt("Height", 0);
+        if (b <= 0 || hh <= 0) return null;
+        if (b >= 3200 || hh >= 1900) return "4K";
+        if (b >= 1800 || hh >= 1000) return "1080p";
+        if (b >= 1200 || hh >= 700) return "720p";
+        if (hh >= 500) return "576p";
+        return b >= 940 ? "540p" : "480p";
     }
 
     /** Kachel „Sammlungen“: alle Filmreihen (Star Wars, Eberhofer …) als Poster-Wand. */
@@ -2408,110 +2622,191 @@ public class FilmeActivity extends Activity {
         if (ansicht != Ansicht.SUCHE) sucheZurueck = ansicht == Ansicht.DETAIL ? Ansicht.LISTE : ansicht;
         ansicht = Ansicht.SUCHE;
         inTreffern = false;
+        inVorschlag = false;
         tasteZeile = 1;
         tasteSpalte = 0;
-        if (suchIndex == null && !suchIndexLaedt) {
-            suchIndexLaedt = true;
-            netz.execute(() -> {
-                try {
-                    JSONArray a = jf.suchIndex();
-                    List<JSONObject> l = new ArrayList<>();
-                    for (int i = 0; i < a.length(); i++) l.add(a.optJSONObject(i));
-                    h.post(() -> {
-                        suchIndex = l;
-                        suchenJetzt();
-                    });
-                } catch (Exception e) {
-                    h.post(() -> suchIndexLaedt = false);
-                }
-            });
-        }
+        katalogLaden(10 * 60_000L);   // meist längst fertig (lädt schon beim Start)
         suchenJetzt();
         fokusGeaendert();
     }
 
-    // Doppelte Eingabe verhindern (Meldung Lukas 22.11.2026: jeder Buchstabe kam doppelt, Löschen nahm zwei weg).
-    // Ursache am TCL: Die Fernbedienung meldet das Loslassen spät, Android schickt dann eine Wiederholung
-    // (getRepeatCount > 0) hinterher. Wiederholungen tippen deshalb nie. Zusätzlich zählt die Zeit des
-    // Tastendrucks selbst (getEventTime), nicht wann die App dazu kommt – hängt die App kurz, kommen die
-    // Ereignisse gesammelt an und wurden vorher nicht als doppelt erkannt.
+    // Eingabe (neu 23.12.2026, Meldung Lukas: „ich drücke Löschen, Löschen, Löschen, dann tut er einen Buchstaben weg“):
+    // Jeder echte Tastendruck zählt, egal wie schnell. Früher galt alles unter 300 ms als doppelt, und jeder verschluckte
+    // Druck hat diese Sperre auch noch verlängert.
+    // Was wirklich doppelt kam (Meldung 22.11.2026), sind Wiederholungen: Die Fernbedienung meldet das Loslassen spät und
+    // Android schickt getRepeatCount > 0 hinterher. Die tippen weiterhin nie. Bleibt OK auf „Löschen“ aber wirklich
+    // gedrückt (ab ca. 0,6 s), löscht es zügig weiter.
     private String letzteEingabe = "";
     private long letzteEingabeZeit;
     private int tasteWdh;
     private long tasteZeit;
+    private long halteBeginn, halteLetzte;
 
-    private boolean doppelt(String was) {
-        long zeit = tasteZeit > 0 ? tasteZeit : android.os.SystemClock.uptimeMillis();
-        boolean ja = tasteWdh > 0 || (was.equals(letzteEingabe) && zeit - letzteEingabeZeit < 300);
-        letzteEingabe = was;
-        letzteEingabeZeit = zeit;
-        android.util.Log.i("LukasKino", "Suche " + was + " wdh " + tasteWdh + " zeit " + zeit + (ja ? " -> ignoriert" : ""));
-        return ja;
+    /** true = dieses Ereignis zählt nicht (Wiederholung oder Prellen). */
+    private boolean zaehltNicht(String was) {
+        if (tasteWdh > 0) return true;
+        long z = tasteZeit > 0 ? tasteZeit : SystemClock.uptimeMillis();
+        boolean prellt = was.equals(letzteEingabe) && z - letzteEingabeZeit < 45;   // so schnell drückt niemand zweimal
+        if (!prellt) {
+            letzteEingabe = was;
+            letzteEingabeZeit = z;
+        }
+        return prellt;
     }
 
     private void tippen(String s) {
-        if (doppelt("t" + s)) return;
-        if (suchText.length() < 40) suchText.append(s);
-        suchenJetzt();
+        if (zaehltNicht("t" + s)) return;
+        if (suchText.length() < 40 && !(" ".equals(s) && (suchText.length() == 0 || suchText.charAt(suchText.length() - 1) == ' '))) suchText.append(s);
+        eingabeGeaendert();
     }
 
     private void loeschen() {
-        if (doppelt("l")) return;
+        long z = tasteZeit > 0 ? tasteZeit : SystemClock.uptimeMillis();
+        if (tasteWdh > 0) {
+            // gehalten: erst nach 600 ms loslegen (einzelne verspätete Wiederholungen zählen nicht), dann alle 70 ms ein Zeichen
+            if (z - halteBeginn < 600 || z - halteLetzte < 70) return;
+            halteLetzte = z;
+        } else {
+            if (zaehltNicht("l")) return;
+            halteBeginn = z;
+            halteLetzte = z;
+        }
         if (suchText.length() > 0) suchText.setLength(suchText.length() - 1);
-        suchenJetzt();
+        eingabeGeaendert();
     }
 
-    // Die Suche läuft im Hintergrund (Meldung Lukas 22.11.2026: nach jedem Buchstaben hing die App gut eine
-    // Sekunde, weil der ganze Suchindex auf dem Haupt-Faden durchsucht wurde). Es gilt immer nur das Ergebnis
-    // der neuesten Eingabe.
+    private void allesLoeschen() {
+        if (zaehltNicht("a")) return;
+        suchText.setLength(0);
+        eingabeGeaendert();
+    }
+
+    private void eingabeGeaendert() {
+        strichAb = SystemClock.uptimeMillis();   // der Strich bleibt beim Tippen sichtbar
+        trefferFokus = 0;
+        suchenJetzt();
+        buehne.invalidate();
+    }
+
+    // Die Suche läuft im Hintergrund, es gilt immer nur das Ergebnis der neuesten Eingabe.
     private final ExecutorService suchFaden = Executors.newSingleThreadExecutor();
     private int suchNr;
+    private volatile int suchNrAktuell;
+    private final List<String> vorschlaege = new ArrayList<>();
+    private String suchKopf = "";
+    private boolean inVorschlag;
+    private int vorschlagFokus;
+    private long strichAb;
 
     private void suchenJetzt() {
         final int nr = ++suchNr;
-        final List<JSONObject> idx = suchIndex;
+        suchNrAktuell = nr;
+        final Katalog.Stand k = Katalog.stand();
         final String q = suchText.toString().trim();
-        if (idx == null) {
-            suchErgebnis(nr, new ArrayList<>());
+        if (k == null) {
+            suchErgebnis(nr, new ArrayList<>(), "Wird geladen …", null);
             return;
         }
+        if (suchFaden.isShutdown()) return;
         suchFaden.execute(() -> {
+            if (nr != suchNrAktuell) return;   // inzwischen weitergetippt: gar nicht erst rechnen
             List<JSONObject> erg;
+            String kopf;
+            List<String> vor = null;
             try {
                 if (q.isEmpty()) {
-                    // Vorschlaege: zuletzt hinzugefuegt
-                    List<JSONObject> l = new ArrayList<>(idx);
+                    // Vorschläge: zuletzt hinzugefügt
+                    List<JSONObject> l = new ArrayList<>(k.alle);
                     l.sort((a, b) -> b.optString("DateCreated").compareTo(a.optString("DateCreated")));
                     erg = new ArrayList<>(l.subList(0, Math.min(15, l.size())));
+                    kopf = "Neu hinzugefügt";
+                    vor = Suche.anfang(k.index, java.util.Calendar.getInstance().get(java.util.Calendar.MONTH) + 1);
                 } else {
-                    erg = Suche.suchen(q, idx,
-                            e -> new String[]{e.optString("Name"), e.optString("OriginalTitle", null)}, 30);
+                    Suche.Ergebnis<JSONObject> e = Suche.suchen(q, k.index, 90);
+                    erg = e.liste;
+                    kopf = e.kopf;
+                    vor = e.vorschlaege;
                 }
             } catch (Exception e) {
                 erg = new ArrayList<>();
+                kopf = "Nichts gefunden";
             }
             final List<JSONObject> fertig = erg;
-            h.post(() -> suchErgebnis(nr, fertig));
+            final String kf = kopf;
+            final List<String> vf = vor;
+            h.post(() -> suchErgebnis(nr, fertig, kf, vf));
         });
     }
 
-    private void suchErgebnis(int nr, List<JSONObject> erg) {
+    private void suchErgebnis(int nr, List<JSONObject> erg, String kopf, List<String> vor) {
         if (nr != suchNr) return; // inzwischen weitergetippt
         treffer.clear();
         treffer.addAll(erg);
+        suchKopf = kopf;
+        vorschlaege.clear();
+        if (vor != null) vorschlaege.addAll(vor);
+        if (inVorschlag && vorschlaege.isEmpty()) {
+            inVorschlag = false;
+            if (!treffer.isEmpty() && zuTreffern) inTreffern = true;
+        }
+        if (zuTreffern) {
+            // Vorschlag ausgewählt: gleich zum ersten Film springen
+            zuTreffern = false;
+            inVorschlag = false;
+            inTreffern = !treffer.isEmpty();
+            trefferFokus = 0;
+        }
+        vorschlagFokus = Math.min(vorschlagFokus, Math.max(0, vorschlaege.size() - 1));
         trefferFokus = Math.min(trefferFokus, Math.max(0, treffer.size() - 1));
         if (treffer.isEmpty()) inTreffern = false;
-        for (int i = 0; i < Math.min(10, treffer.size()); i++)
+        for (int i = 0; i < Math.min(15, treffer.size()); i++)
             bilder.laden(kartenUrl(treffer.get(i), POSTER), (u, b) -> buehne.invalidate());
         fokusGeaendert();
         buehne.invalidate();
     }
 
-    /** Taste der Bildschirmtastatur: Zeile 0 = Leerzeichen/Loeschen, danach das Buchstabenfeld. */
+    private boolean zuTreffern;
+
+    /** Vorschlag („Weltraum“, „Tom Hanks“) übernehmen: ganzes Wort steht im Suchfeld, Fokus auf dem ersten Film. */
+    private void vorschlagNehmen(String v) {
+        suchText.setLength(0);
+        suchText.append(v.toLowerCase(Locale.GERMAN));
+        zuTreffern = true;
+        strichAb = SystemClock.uptimeMillis();
+        suchenJetzt();
+    }
+
+    /** Taste der Bildschirmtastatur: Zeile 0 = Leerzeichen, Löschen, Alles löschen; danach das Buchstabenfeld. */
     private boolean sucheTaste(int k, boolean ok, boolean zurueck) {
         if (zurueck) {
             ansicht = sucheZurueck;
             fokusGeaendert();
+            return true;
+        }
+        if (inVorschlag) {
+            switch (k) {
+                case KeyEvent.KEYCODE_DPAD_LEFT:
+                    if (vorschlagFokus > 0) vorschlagFokus--;
+                    else {
+                        inVorschlag = false;
+                        tasteSpalte = 5;
+                    }
+                    break;
+                case KeyEvent.KEYCODE_DPAD_RIGHT:
+                    if (vorschlagFokus < vorschlaege.size() - 1) vorschlagFokus++;
+                    break;
+                case KeyEvent.KEYCODE_DPAD_DOWN:
+                    if (!treffer.isEmpty()) {
+                        inVorschlag = false;
+                        inTreffern = true;
+                        trefferFokus = Math.min(trefferFokus, Math.min(SUCH_SPALTEN, treffer.size()) - 1);
+                        fokusGeaendert();
+                    }
+                    break;
+                default:
+                    if (ok && tasteWdh == 0 && vorschlagFokus < vorschlaege.size()) vorschlagNehmen(vorschlaege.get(vorschlagFokus));
+            }
+            buehne.invalidate();
             return true;
         }
         if (inTreffern) {
@@ -2528,13 +2823,18 @@ public class FilmeActivity extends Activity {
                     break;
                 case KeyEvent.KEYCODE_DPAD_UP:
                     if (trefferFokus >= SUCH_SPALTEN) trefferFokus -= SUCH_SPALTEN;
+                    else if (!vorschlaege.isEmpty()) {
+                        inTreffern = false;
+                        inVorschlag = true;
+                        vorschlagFokus = 0;
+                    }
                     break;
                 case KeyEvent.KEYCODE_DPAD_DOWN:
                     if (trefferFokus + SUCH_SPALTEN < treffer.size()) trefferFokus += SUCH_SPALTEN;
                     else if (trefferFokus / SUCH_SPALTEN < (treffer.size() - 1) / SUCH_SPALTEN) trefferFokus = treffer.size() - 1;
                     break;
                 default:
-                    if (ok || k == KeyEvent.KEYCODE_MEDIA_PLAY || k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
+                    if ((ok && tasteWdh == 0) || k == KeyEvent.KEYCODE_MEDIA_PLAY || k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
                         if (trefferFokus < treffer.size()) {
                             JSONObject e = treffer.get(trefferFokus);
                             if (!ok && abspielbar(e)) abspielen(e, true);
@@ -2542,6 +2842,9 @@ public class FilmeActivity extends Activity {
                         }
                     }
             }
+            // nächste Zeilen vorladen
+            for (int i = trefferFokus; i < Math.min(treffer.size(), trefferFokus + 3 * SUCH_SPALTEN); i++)
+                bilder.laden(kartenUrl(treffer.get(i), POSTER), (u, b) -> buehne.invalidate());
             fokusGeaendert();
             return true;
         }
@@ -2549,37 +2852,37 @@ public class FilmeActivity extends Activity {
         switch (k) {
             case KeyEvent.KEYCODE_DPAD_LEFT:
                 if (tasteZeile == 0) {
-                    if (tasteSpalte >= 3) tasteSpalte = 0;
+                    if (tasteSpalte >= 2) tasteSpalte -= 2;
                     else leisteAuf();
                 } else if (tasteSpalte > 0) tasteSpalte--;
                 else leisteAuf();
                 break;
             case KeyEvent.KEYCODE_DPAD_RIGHT:
-                if (tasteZeile == 0 && tasteSpalte < 3) tasteSpalte = 3;
+                if (tasteZeile == 0 && tasteSpalte < 4) tasteSpalte += 2;
                 else if (tasteZeile > 0 && tasteSpalte < 5) tasteSpalte++;
-                else if (!treffer.isEmpty()) {
+                else if (tasteZeile <= 1 && !vorschlaege.isEmpty()) {
+                    // oben rechts hinaus: zu den Vorschlägen, weiter unten direkt zu den Filmen
+                    inVorschlag = true;
+                    vorschlagFokus = 0;
+                } else if (!treffer.isEmpty()) {
                     inTreffern = true;
                     int zeile = Math.max(0, tasteZeile - 1) / 3;
                     trefferFokus = Math.min(treffer.size() - 1, zeile * SUCH_SPALTEN);
+                    fokusGeaendert();
                 }
                 break;
             case KeyEvent.KEYCODE_DPAD_UP:
-                if (tasteZeile > 0) {
-                    tasteZeile--;
-                    if (tasteZeile == 0) tasteSpalte = tasteSpalte >= 3 ? 3 : 0;
-                }
+                if (tasteZeile > 0) tasteZeile--;
                 break;
             case KeyEvent.KEYCODE_DPAD_DOWN:
-                if (tasteZeile < zeilen - 1) {
-                    if (tasteZeile == 0) tasteSpalte = tasteSpalte >= 3 ? 3 : 0;
-                    tasteZeile++;
-                }
+                if (tasteZeile < zeilen - 1) tasteZeile++;
                 break;
             default:
                 if (ok) {
                     if (tasteZeile == 0) {
-                        if (tasteSpalte < 3) tippen(" ");
-                        else loeschen();
+                        if (tasteSpalte < 2) tippen(" ");
+                        else if (tasteSpalte < 4) loeschen();
+                        else allesLoeschen();
                     } else {
                         tippen(TASTEN[tasteZeile - 1][tasteSpalte]);
                     }
@@ -2766,6 +3069,7 @@ public class FilmeActivity extends Activity {
         private final Map<Reihe, Float> scrolls = new HashMap<>();
         private float fokusZoom = 1f, detailAnim, leisteAnim, leisteFokusY = -1, sucheScroll, bewAnim;
         private float szeneHoch;          // 0..1: in der Poster-Wand einer Kategorie rutscht die Szene nach oben (Motiv neben den Namen)
+        private long blinkt;              // in so vielen Millisekunden wechselt der Strich im Suchfeld
         private boolean effektAn;         // die Genre-Szene bewegt sich: ruhig weiterzeichnen (ca. 25 Bilder pro Sekunde)
         private JSONObject letzterFokus;
         private final Path[] symbole = new Path[LEISTE.length];
@@ -2932,7 +3236,7 @@ public class FilmeActivity extends Activity {
 
             // Seitenleiste liegt ueber allem
             float ziel = leiste ? 1f : 0f;
-            leisteAnim = naeher(leisteAnim, ziel, dt, 55);
+            leisteAnim = naeher(leisteAnim, ziel, dt, 45);
             if (leisteAnim != ziel) weiter = true;
             if (leisteAnim > 0.002f) weiter |= leisteZeichnen(c, dt);
 
@@ -2961,6 +3265,8 @@ public class FilmeActivity extends Activity {
             c.restore();
             if (weiter) postInvalidateOnAnimation();
             else if (effektAn) postInvalidateDelayed(40);
+            else if (blinkt > 0) postInvalidateDelayed(blinkt);
+            blinkt = 0;
         }
 
         private void hintergrundLeer(Canvas c, int farbe) {
@@ -3145,7 +3451,7 @@ public class FilmeActivity extends Activity {
 
         private boolean listeZeichnen(Canvas c, float dt) {
             boolean weiter = false;
-            float blend = Math.min(1f, (SystemClock.uptimeMillis() - ueberblendStart) / 450f);
+            float blend = Math.min(1f, (SystemClock.uptimeMillis() - ueberblendStart) / 280f);
             blend = Ani.EASE.getInterpolation(blend);
             if (blend < 1f) weiter = true;
             // Genre-Szene: in der Poster-Wand der Kategorie rutscht das Bild nach oben, damit das Motiv neben dem Namen steht
@@ -3170,7 +3476,7 @@ public class FilmeActivity extends Activity {
             if (seite.raster && ansicht == Ansicht.LISTE) return rasterZeichnen(c, dt) | weiter;
             boolean suche = ansicht == Ansicht.SUCHE || (detail && detailZurueck == Ansicht.SUCHE && false);
             float zielDetail = detail ? 1f : 0f;
-            detailAnim = naeher(detailAnim, zielDetail, dt, 70);
+            detailAnim = naeher(detailAnim, zielDetail, dt, 50);
             if (detailAnim != zielDetail) weiter = true;
             p.setShader(new LinearGradient(0, 0, 1250, 0, new int[]{0xF2050608, 0x99050608, 0x00050608},
                     new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
@@ -3187,11 +3493,11 @@ public class FilmeActivity extends Activity {
                 letzterFokus = fokus;
                 fokusZoom = 1f;
             }
-            fokusZoom = naeher(fokusZoom, 1.1f, dt, 60);
+            fokusZoom = naeher(fokusZoom, 1.1f, dt, 42);
             if (fokusZoom != 1.1f) weiter = true;
 
             // Reihen (fahren im Detail nach unten weg)
-            seite.anim = naeher(seite.anim, seite.akt, dt, 85);
+            seite.anim = naeher(seite.anim, seite.akt, dt, 58);
             if (seite.anim != seite.akt) weiter = true;
             float wegY = detailAnim * 520;
             float reihenAlpha = seite.raster ? 0f : 1f - detailAnim;   // aus der Wand heraus gibt es keine Reihen
@@ -3286,7 +3592,7 @@ public class FilmeActivity extends Activity {
             float schritt = w + ABSTAND;
             float soll = rh.fokus;
             Float ist = scrolls.get(rh);
-            float sc = ist == null ? soll : naeher(ist, soll, dt, 80);
+            float sc = ist == null ? soll : naeher(ist, soll, dt, 55);
             scrolls.put(rh, sc);
             if (sc != soll) weiter = true;
             if ((rh.live > 0 || rh.merk > 0) && rh.form == POSTER) return liveReiheZeichnen(c, rh, y, aktiv, alpha * kachelA, sc) | weiter;
@@ -3546,14 +3852,14 @@ public class FilmeActivity extends Activity {
                 letzterFokus = fokus;
                 fokusZoom = 1f;
             }
-            fokusZoom = naeher(fokusZoom, 1.1f, dt, 60);
+            fokusZoom = naeher(fokusZoom, 1.1f, dt, 42);
             if (fokusZoom != 1.1f) weiter = true;
 
             // grosser Kopf nur in der ersten Zeile, sonst rutscht er als kleine Zeile nach oben
             float kz = s.akt == 0 ? 1f : 0f;
-            s.kopfAnim = naeher(s.kopfAnim, kz, dt, 70);
+            s.kopfAnim = naeher(s.kopfAnim, kz, dt, 52);
             if (s.kopfAnim != kz) weiter = true;
-            s.anim = naeher(s.anim, s.akt, dt, 70);
+            s.anim = naeher(s.anim, s.akt, dt, 52);
             if (s.anim != s.akt) weiter = true;
             float k = Ani.EASE.getInterpolation(Math.max(0f, Math.min(1f, s.kopfAnim)));
             float obenGross = szene ? SZENE_OBEN_GROSS : s.poster ? POSTER_OBEN_GROSS : RASTER_OBEN_GROSS;
@@ -3581,7 +3887,8 @@ public class FilmeActivity extends Activity {
                         txt = reihenName(fokus) + (fn > 0 ? "   ·   " + (fn == 1 ? "1 Film" : fn + " Filme") : "");
                     } else {
                         int jahr = fokus.optInt("ProductionYear", 0);
-                        txt = fokus.optString("Name") + (jahr > 0 ? "   ·   " + jahr : "");
+                        String au = aufloesung(fokus);                    // Wunsch Lukas 23.12.2026: Auflösung bei jedem Film
+                        txt = fokus.optString("Name") + (jahr > 0 ? "   ·   " + jahr : "") + (au != null ? "   ·   " + au : "");
                     }
                     meta.setTextAlign(Paint.Align.RIGHT);
                     if (szene) meta.setShadowLayer(Ani.schatten(14), 0, 2, 0xE6000000);   // liegt über dem Bild
@@ -3612,8 +3919,8 @@ public class FilmeActivity extends Activity {
                     c.drawText(s.leer, LINKS, oben + 60, meta);
                 } else {
                     // lädt noch: Platzhalter-Wand
-                    int ps = s.poster ? POSTER_SPALTEN : FOTO_SPALTEN, pw = s.poster ? POSTER_W : FOTO_W;
-                    int ph = s.poster ? POSTER_H : FOTO_H, pl = s.poster ? POSTER_LUECKE : FOTO_LUECKE;
+                    int ps = s.quer ? QUER_SPALTEN : s.poster ? POSTER_SPALTEN : FOTO_SPALTEN, pw = s.quer ? QUER_W : s.poster ? POSTER_W : FOTO_W;
+                    int ph = s.quer ? QUER_H : s.poster ? POSTER_H : FOTO_H, pl = s.quer ? QUER_LUECKE : s.poster ? POSTER_LUECKE : FOTO_LUECKE;
                     for (int i = 0; i < (s.poster ? 3 : 4); i++)
                         for (int j = 0; j < ps; j++) {
                             float x = LINKS + j * (pw + pl), y = oben + i * (ph + pl);
@@ -3650,11 +3957,13 @@ public class FilmeActivity extends Activity {
                         fe = rh.eintraege.get(j);
                         continue;
                     }
-                    if (s.poster) posterKachel(c, rh.eintraege.get(j), x, y, 1f, Math.round(235 * a), false);
+                    if (s.quer) querKachel(c, rh.eintraege.get(j), x, y, 1f, Math.round(255 * a), false);
+                    else if (s.poster) posterKachel(c, rh.eintraege.get(j), x, y, 1f, Math.round(235 * a), false);
                     else rasterKachel(c, rh.eintraege.get(j), x, y, s.kw, s.kh, 1f, Math.round(235 * a), false);
                 }
             }
-            if (fe != null && s.poster) posterKachel(c, fe, fx, fy, fokusZoom, 255, true);
+            if (fe != null && s.quer) querKachel(c, fe, fx, fy, 1f + (fokusZoom - 1f) * 1.25f, 255, true);
+            else if (fe != null && s.poster) posterKachel(c, fe, fx, fy, fokusZoom, 255, true);
             else if (fe != null) rasterKachel(c, fe, fx, fy, s.kw, s.kh, zoom, 255, true);
             c.restore();
             return weiter;
@@ -3682,6 +3991,85 @@ public class FilmeActivity extends Activity {
                 p.setStyle(Paint.Style.FILL);
             }
             c.restore();
+        }
+
+        /**
+         * Querformat-Kachel im Netflix-Stil (Test bei Horror, 23.12.2026): fertiges Bild vom Pi (kino_katalog.py kacheln) –
+         * Szene aus dem Film, unten weich abgedunkelt, das Logo immer an derselben Stelle. Fehlt es noch (ganz neuer Film),
+         * wird sie hier aus Hintergrundbild und Titel zusammengesetzt.
+         */
+        private void querKachel(Canvas c, JSONObject e, float x, float y, float zoom, int al, boolean fokus) {
+            float cx = x + QUER_W / 2f, cy = y + QUER_H / 2f, w = QUER_W * zoom, hh = QUER_H * zoom;
+            // am Rand nicht aus dem Bild wachsen
+            if (cx - w / 2 < 40) cx = 40 + w / 2;
+            r.set(cx - w / 2, cy - hh / 2, cx + w / 2, cy + hh / 2);
+            float rad = 12 * zoom;
+            if (fokus) {
+                p.setColor(0xFF000000);
+                p.setShadowLayer(Ani.schatten(46), 0, 18, 0xB3000000);
+                c.drawRoundRect(r, rad, rad, p);
+                p.clearShadowLayer();
+            }
+            String url = querUrl(e);
+            boolean fertig = url != null && url.startsWith(Familie.BASIS);
+            Bitmap b = url != null ? bilder.sofort(url) : null;
+            if (b == null && url != null && !bilder.fehlgeschlagen(url)) bilder.laden(url, (u, bm) -> invalidate());
+            if (b != null) {
+                BitmapShader sh = new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                float sk = Math.max(r.width() / b.getWidth(), r.height() / b.getHeight());
+                m.setScale(sk, sk);
+                m.postTranslate(r.left + (r.width() - b.getWidth() * sk) / 2f, r.top + (r.height() - b.getHeight() * sk) / 2f);
+                sh.setLocalMatrix(m);
+                p.setShader(sh);
+                p.setAlpha(al);
+                c.drawRoundRect(r, rad, rad, p);
+                p.setShader(null);
+            } else {
+                p.setColor(0xFF191A20);
+                p.setAlpha(al);
+                c.drawRoundRect(r, rad, rad, p);
+            }
+            if (!fertig || (b == null && bilder.fehlgeschlagen(url))) {
+                p.setShader(new LinearGradient(0, r.top + hh * 0.35f, 0, r.bottom, 0x00040407, 0xF0040407, Shader.TileMode.CLAMP));
+                p.setAlpha(al);
+                c.drawRoundRect(r, rad, rad, p);
+                p.setShader(null);
+                karte.setTextSize(24 * zoom);
+                karte.setAlpha(al);
+                karte.setTextAlign(Paint.Align.CENTER);
+                c.drawText(kuerzen(e.optString("Name"), karte, w - 40 * zoom), r.centerX(), r.top + hh * 0.81f, karte);
+                karte.setTextAlign(Paint.Align.LEFT);
+                karte.setTextSize(26);
+                karte.setAlpha(255);
+            }
+            float f = Jellyfin.fortschritt(e);
+            if (f > 0.01f && f < 0.97f && !Jellyfin.gesehen(e)) {
+                RectF bar = new RectF(r.left + 14 * zoom, r.bottom - 12 * zoom, r.right - 14 * zoom, r.bottom - 7 * zoom);
+                p.setColor(0x80FFFFFF);
+                p.setAlpha(Math.round(0x80 * al / 255f));
+                c.drawRoundRect(bar, 3 * zoom, 3 * zoom, p);
+                bar.right = bar.left + (bar.right - bar.left) * f;
+                p.setColor(GELB);
+                p.setAlpha(al);
+                c.drawRoundRect(bar, 3 * zoom, 3 * zoom, p);
+            }
+            boolean gs = gesehenRahmen(e);
+            if (gs || fokus) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(4.5f);
+                if (gs) {
+                    p.setColor(GRUEN);
+                    p.setAlpha(al);
+                    c.drawRoundRect(new RectF(r.left + 2, r.top + 2, r.right - 2, r.bottom - 2), rad - 2, rad - 2, p);
+                }
+                if (fokus) {
+                    float aus = gs ? 3 : -2;
+                    p.setColor(0xF2FFFFFF);
+                    c.drawRoundRect(new RectF(r.left - aus, r.top - aus, r.right + aus, r.bottom + aus), rad + aus, rad + aus, p);
+                }
+                p.setStyle(Paint.Style.FILL);
+            }
+            p.setAlpha(255);
         }
 
         private void rasterKachel(Canvas c, JSONObject e, float x, float y, int w0, int h0, float zoom, int al, boolean fokus) {
@@ -4285,9 +4673,21 @@ public class FilmeActivity extends Activity {
                 p.setColor(istDvd ? 0xFFC62828 : 0xFF1565C0);
                 c.drawRoundRect(r, 9, 9, p);
                 c.drawText(t, x + 12, y, meta);
-                x += w + 16;
+                x += w + 12;
             }
-            double bew = e.optDouble("CommunityRating", 0);
+            String aufl = "Movie".equals(typ(e)) || folge ? aufloesung(e) : null;
+            if (aufl != null) {
+                // Auflösung bei jedem Film (Wunsch Lukas 23.12.2026) – 720p-Filme hatten vorher gar keine Angabe
+                float w = meta.measureText(aufl) + 24;
+                r.set(x, y - 30, x + w, y + 10);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0x47FFFFFF);
+                c.drawRoundRect(r, 9, 9, p);
+                c.drawText(aufl, x + 12, y, meta);
+                x += w + 12;
+            }
+            if (istDvd || istBd || aufl != null) x += 4;
+            double bew = note(e);
             if (bew > 0) {
                 String t = "★ " + String.format(Locale.GERMAN, "%.1f", bew) + "  ";
                 meta.setColor(GELB);
@@ -4583,40 +4983,44 @@ public class FilmeActivity extends Activity {
         private boolean sucheZeichnen(Canvas c, float dt) {
             boolean weiter = false;
             // Suchfeld
-            RectF feld = new RectF(LINKS, 96, LINKS + 662, 184);
+            RectF feld = new RectF(LINKS, 96, LINKS + 660, 184);
             echtesGlas(c, feld, 44, 1f);
             Symbole.malen(c, Symbole.SUCHE, feld.left + 30, feld.top + 26, 36, 2.2f, 0xCCFFFFFF, symbolStift);
             symbolStift.setStyle(Paint.Style.FILL);
             String t = suchText.toString();
             taste.setTextSize(40);
+            float tx = feld.left + 86, ty = feld.top + 58, strichX = tx;
             if (t.isEmpty()) {
                 taste.setColor(0x80FFFFFF);
-                c.drawText("Filme und Serien", feld.left + 86, feld.top + 58, taste);
+                taste.setTextSize(36);
+                c.drawText("Titel, Schauspieler, Thema", tx + 12, ty - 1, taste);
             } else {
                 taste.setColor(0xFFFFFFFF);
                 String sichtbar = t;
-                while (taste.measureText(sichtbar) > 520 && sichtbar.length() > 1) sichtbar = sichtbar.substring(1);
-                c.drawText(sichtbar, feld.left + 86, feld.top + 58, taste);
-                // blinkender Strich
-                if ((SystemClock.uptimeMillis() / 530) % 2 == 0) {
-                    float cx = feld.left + 90 + taste.measureText(sichtbar);
-                    p.setColor(GELB);
-                    c.drawRect(cx, feld.top + 22, cx + 3, feld.bottom - 22, p);
-                }
-                weiter = true;
+                while (taste.measureText(sichtbar) > 530 && sichtbar.length() > 1) sichtbar = sichtbar.substring(1);
+                c.drawText(sichtbar, tx, ty, taste);
+                strichX = tx + taste.measureText(sichtbar);
             }
+            // Strich direkt hinter dem letzten Buchstaben (vorher 4 Pixel daneben), beim Tippen durchgehend sichtbar
+            long seit = SystemClock.uptimeMillis() - strichAb;
+            if (seit < 600 || (seit / 530) % 2 == 0) {
+                p.setColor(GELB);
+                c.drawRoundRect(strichX + 1, ty - 33, strichX + 4.5f, ty + 9, 1.7f, 1.7f, p);
+            }
+            blinkt = seit < 600 ? 600 - seit : 530 - seit % 530;
             taste.setTextSize(36);
             taste.setColor(0xFFFFFFFF);
 
             // Tastatur
             float kx = LINKS, ky = 222, kw = 100, kh = 84, gap = 12;
-            boolean tastFokus = !inTreffern;
-            // Zeile 0: Leerzeichen und Loeschen
-            for (int i = 0; i < 2; i++) {
-                float x = kx + i * 3 * (kw + gap);
-                r.set(x, ky, x + 3 * kw + 2 * gap, ky + kh);
-                boolean f = tastFokus && tasteZeile == 0 && (i == 0 ? tasteSpalte < 3 : tasteSpalte >= 3);
-                tasteMalen(c, r, i == 0 ? "Leerzeichen" : "Löschen", f, 30);
+            boolean tastFokus = !inTreffern && !inVorschlag;
+            // Zeile 0: Leerzeichen, Löschen, Alles löschen (Wunsch Lukas 23.12.2026)
+            for (int i = 0; i < 3; i++) {
+                float x = kx + i * 2 * (kw + gap);
+                r.set(x, ky, x + 2 * kw + gap, ky + kh);
+                boolean f = tastFokus && tasteZeile == 0 && tasteSpalte / 2 == i;
+                tasteMalen(c, r, i == 0 ? "Leerzeichen" : i == 1 ? "Löschen" : "Alles löschen", f, 23);
+                sonderSymbol(c, i, r.left + (i == 1 ? 30 : 18), r.centerY(), f ? 0xFF111317 : 0xFFFFFFFF);
             }
             for (int z = 0; z < TASTEN.length; z++) {
                 for (int s = 0; s < 6; s++) {
@@ -4627,34 +5031,65 @@ public class FilmeActivity extends Activity {
                 }
             }
 
-            // Treffer rechts
-            float gx = 850, gy = 300, tw = 170, th = 255, tg = 24;
-            String kopf = suchIndex == null ? "Wird geladen …"
-                    : t.trim().isEmpty() ? "Neu hinzugefügt" : treffer.isEmpty() ? "Nichts gefunden" : "Treffer";
+            // Rechts: Überschrift mit Anzahl, Vorschläge zum Auswählen, darunter die Filme
+            float gx = 850, gy = 306, tw = 170, th = 255, tg = 24;
+            String kopf = suchKopf.isEmpty() ? "Wird geladen …" : suchKopf;
             reiheText.setAlpha(230);
-            c.drawText(kopf, gx, 150, reiheText);
+            c.drawText(kopf, gx, 136, reiheText);
+            if (!t.trim().isEmpty() && treffer.size() > 1) {
+                float kopfB = reiheText.measureText(kopf);
+                klein.setAlpha(0x99);
+                c.drawText("·  " + (treffer.size() >= 90 ? "90+" : String.valueOf(treffer.size())), gx + kopfB + 14, 136, klein);
+                klein.setAlpha(0xB3);
+            }
+            float vx = gx;
+            for (int i = 0; i < vorschlaege.size(); i++) {
+                String v = vorschlaege.get(i);
+                karte.setTextSize(25);
+                float vb = karte.measureText(v) + 44;
+                if (vx + vb > 1880) break;
+                boolean f = inVorschlag && i == vorschlagFokus;
+                r.set(vx, 160, vx + vb, 208);
+                p.setColor(f ? 0xFFFFFFFF : 0x24FFFFFF);
+                c.drawRoundRect(r, 24, 24, p);
+                karte.setColor(f ? 0xFF111317 : 0xE6FFFFFF);
+                c.drawText(v, vx + 22, 193, karte);
+                karte.setColor(0xFFFFFFFF);
+                karte.setTextSize(26);
+                vx += vb + 14;
+            }
+            if (treffer.isEmpty() && Katalog.stand() != null && !t.trim().isEmpty() && "Nichts gefunden".equals(suchKopf)) {
+                klein.setAlpha(0xB3);
+                c.drawText("Den Film gibt es hier (noch) nicht. Such auch nach Schauspielern", gx, 322, klein);
+                c.drawText("oder Themen – zum Beispiel Weltraum, Zombies oder Weihnachten.", gx, 360, klein);
+            }
             JSONObject held = inTreffern && trefferFokus < treffer.size() ? treffer.get(trefferFokus) : null;
             if (held != null) {
                 String info = held.optString("Name");
                 int j = held.optInt("ProductionYear", 0);
                 if (j > 0) info += "  ·  " + j;
                 if ("Series".equals(typ(held))) info += "  ·  Serie";
+                else {
+                    String d = dauer(held.optLong("RunTimeTicks", 0)), au = aufloesung(held);
+                    if (d != null) info += "  ·  " + d;
+                    if (au != null) info += "  ·  " + au;
+                }
                 meta.setColor(0xFFFFFFFF);
-                c.drawText(kuerzen(info, meta, 960), gx, 200, meta);
+                c.drawText(kuerzen(info, meta, 1000), gx, 256, meta);
                 meta.setColor(0xE6FFFFFF);
             }
             int zeileFokus = trefferFokus / SUCH_SPALTEN;
             float sollScroll = Math.max(0, zeileFokus - 1);
-            sucheScroll = naeher(sucheScroll, sollScroll, dt, 80);
+            sucheScroll = naeher(sucheScroll, sollScroll, dt, 55);
             if (sucheScroll != sollScroll) weiter = true;
             if (held != letzterFokus) {
                 letzterFokus = held;
                 fokusZoom = 1f;
             }
-            fokusZoom = naeher(fokusZoom, 1.08f, dt, 60);
+            fokusZoom = naeher(fokusZoom, 1.08f, dt, 42);
             if (fokusZoom != 1.08f) weiter = true;
             c.save();
-            c.clipRect(gx - 40, 240, 1920, 1080);
+            c.clipRect(gx - 40, 276, 1920, 1080);
             int fokusIdx = -1;
             for (int i = 0; i < treffer.size(); i++) {
                 int zz = i / SUCH_SPALTEN, ss = i % SUCH_SPALTEN;
@@ -4664,7 +5099,7 @@ public class FilmeActivity extends Activity {
                     fokusIdx = i;
                     continue;
                 }
-                kleinePosterkarte(c, treffer.get(i), gx + ss * (tw + tg), y, tw, th, 1f, inTreffern ? 255 : 200, false);
+                kleinePosterkarte(c, treffer.get(i), gx + ss * (tw + tg), y, tw, th, 1f, inTreffern ? 255 : 215, false);
             }
             if (fokusIdx >= 0) {
                 int zz = fokusIdx / SUCH_SPALTEN, ss = fokusIdx % SUCH_SPALTEN;
@@ -4673,6 +5108,39 @@ public class FilmeActivity extends Activity {
             }
             c.restore();
             return weiter;
+        }
+
+        /** Kleine Zeichen auf den drei breiten Tasten: 0 = Leerzeichen, 1 = Löschen (Pfeil mit x), 2 = Papierkorb. */
+        private void sonderSymbol(Canvas c, int art, float x, float y, int farbe) {
+            Path d = new Path();
+            if (art == 0) {
+                d.moveTo(x, y - 3);
+                d.lineTo(x, y + 7);
+                d.lineTo(x + 28, y + 7);
+                d.lineTo(x + 28, y - 3);
+            } else if (art == 1) {
+                d.moveTo(x, y);
+                d.lineTo(x + 10, y - 11);
+                d.lineTo(x + 30, y - 11);
+                d.lineTo(x + 30, y + 11);
+                d.lineTo(x + 10, y + 11);
+                d.close();
+                d.moveTo(x + 15, y - 5);
+                d.lineTo(x + 24, y + 5);
+                d.moveTo(x + 24, y - 5);
+                d.lineTo(x + 15, y + 5);
+            } else {
+                Symbole.malen(c, Symbole.MUELL, x - 2, y - 16, 32, 1.9f, farbe, symbolStift);
+                symbolStift.setStyle(Paint.Style.FILL);
+                return;
+            }
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(2.6f);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeJoin(Paint.Join.ROUND);
+            p.setColor(farbe);
+            c.drawPath(d, p);
+            p.setStyle(Paint.Style.FILL);
         }
 
         private void tasteMalen(Canvas c, RectF rr, String text, boolean fokus, float groesse) {
@@ -4689,7 +5157,8 @@ public class FilmeActivity extends Activity {
             taste.setColor(fokus ? 0xFF111317 : 0xFFFFFFFF);
             taste.setTextAlign(Paint.Align.CENTER);
             Paint.FontMetrics fm = taste.getFontMetrics();
-            c.drawText(text, rr.centerX(), rr.centerY() - (fm.ascent + fm.descent) / 2f, taste);
+            float mitte = rr.width() > 150 ? rr.centerX() + 21 : rr.centerX();   // breite Tasten: links steht noch ein Zeichen
+            c.drawText(text, mitte, rr.centerY() - (fm.ascent + fm.descent) / 2f, taste);
             taste.setTextAlign(Paint.Align.LEFT);
             taste.setColor(0xFFFFFFFF);
         }
@@ -4727,6 +5196,13 @@ public class FilmeActivity extends Activity {
                 sl.draw(c);
                 c.restore();
                 klein.setAlpha(0xB3);
+            }
+            if (fokus) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(4.5f);
+                p.setColor(0xF2FFFFFF);
+                c.drawRoundRect(new RectF(r.left + 2, r.top + 2, r.right - 2, r.bottom - 2), rad - 2, rad - 2, p);
+                p.setStyle(Paint.Style.FILL);
             }
             p.setAlpha(255);
         }

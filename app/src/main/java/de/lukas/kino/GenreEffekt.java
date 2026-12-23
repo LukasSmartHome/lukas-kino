@@ -49,6 +49,7 @@ final class GenreEffekt {
             case "Kriegsfilme": return 13;
             case "Historienfilme": return 14;
             case "Western": return 15;
+            case "Space": return 16;
             default: return 0;
         }
     }
@@ -75,6 +76,7 @@ final class GenreEffekt {
             case 13: return gross ? 140 : 320;  // Kriegsfilme: Panzer und Soldaten
             case 14: return gross ? 110 : 260;  // Historienfilme: Tempel und Arena
             case 15: return gross ? 130 : 280;  // Western: Felsen, Kakteen, Sonne
+            case 16: return gross ? 50 : 205;   // Space: Ringplanet
             default: return gross ? 100 : 250;
         }
     }
@@ -336,6 +338,52 @@ final class GenreEffekt {
                 c.drawLine(x - 10, y - 10, x + 10, y + 10, p);
                 c.restore();
                 p.setStyle(Paint.Style.FILL);
+                break;
+            }
+            case 16: { // Space (seit 23.12.2026): Sterne funkeln, das Raumschiff zieht seine Lichtspur, ab und zu eine Sternschnuppe
+                for (int i = 0; i < 46; i++) {
+                    float x = 760 + z(i, 1) * 1150, y = 8 + z(i, 2) * 600;
+                    // Nicht vor Planet und Ringen (Mitte 1475/262, Ring 413 x 150, um 0,36 gedreht – siehe werkzeuge/genre_kunst/space.c)
+                    float px = x - 1475, py = y - 262, u = (px * 0.936f + py * 0.352f) / 425f, w = (-px * 0.352f + py * 0.936f) / 160f;
+                    if (u * u + w * w < 1f || px * px + py * py < 190f * 190f) continue;
+                    float f = Math.abs(sin(s * (0.35 + 0.75 * z(i, 3)) + i * 1.7));
+                    f = f * f * f;
+                    int farbe = z(i, 5) > 0.7f ? 0xFFE3C4 : 0xD6E4FF;
+                    float g = 1.1f + 1.3f * z(i, 4);
+                    p.setColor(farbe(farbe, alpha * (0.15f + 0.85f * f)));
+                    c.drawCircle(x, y, g, p);
+                    if (i % 4 == 0) {                                     // feine Strahlen, gehen mit dem Funkeln auf und zu
+                        float l = (7 + 11 * z(i, 6)) * f;
+                        pfad.reset();
+                        pfad.moveTo(x, y - l);
+                        pfad.quadTo(x, y, x + l, y);
+                        pfad.quadTo(x, y, x, y + l);
+                        pfad.quadTo(x, y, x - l, y);
+                        pfad.quadTo(x, y, x, y - l);
+                        p.setColor(farbe(farbe, alpha * f));
+                        c.drawPath(pfad, p);
+                    }
+                }
+                for (int i = 0; i < 22; i++) {                            // Teilchen strömen aus dem Triebwerk die Spur zurück
+                    float t = lauf(s, i, 1.1f, 2.4f), q = 1f - t * (0.45f + 0.5f * z(i, 1));
+                    float a0 = (1 - q) * (1 - q), a1 = 2 * q * (1 - q), a2 = q * q;
+                    float x = a0 * 880 + a1 * 1080 + a2 * 1196, y = a0 * 560 + a1 * 545 + a2 * 432;
+                    float quer = (z(i, 2) - 0.5f) * 13f * t;
+                    p.setColor(farbe(t < 0.25f ? 0xE4F6FF : 0x7FB4FF, alpha * (1f - t) * (1f - t) * 0.95f));
+                    c.drawCircle(x + quer * 0.6f, y + quer, 1.9f - 1.1f * t, p);
+                }
+                double zyk = s / 9.0;
+                int nr = (int) Math.floor(zyk);
+                float t = (float) (zyk - nr) * 9f / 0.8f;                 // 0,8 Sekunden Flug alle 9 Sekunden
+                if (t < 1f) {
+                    float x = 820 + z(nr, 5) * 320 + t * 330, y = 16 + z(nr, 6) * 90 + t * 120;
+                    p.setStyle(Paint.Style.STROKE);
+                    p.setStrokeWidth(2.2f);
+                    p.setStrokeCap(Paint.Cap.ROUND);
+                    p.setColor(farbe(0xFFFFFF, alpha * sin(Math.PI * t)));
+                    c.drawLine(x, y, x - 84, y - 31, p);
+                    p.setStyle(Paint.Style.FILL);
+                }
                 break;
             }
             default:

@@ -40,6 +40,7 @@ BILDER = {
     # alte Namen dieser Kategorie (bis 16.11.2026) – falls sie noch so heißt, bekommt sie trotzdem das neue Bild
     "Familie & Animation": "kindheit", "Familie und Animation": "kindheit",
     "Kriegsfilme": "kriegsfilme", "Historienfilme": "historienfilme", "Western": "western",
+    "Space": "space",          # seit 23.12.2026, Bilder aus space.py
 }
 
 

@@ -266,7 +266,7 @@
   },
   {
    "name": "Schiffe & Meer",
-   "worte": "schiff schiffe meer ozean see boot segeln titanic untergang",
+   "worte": "schiff schiffe meer ozean see boot segeln titanic untergang unterwasser tauchen taucher uboot tiefsee",
    "muster": "\\b(ships?|sea|ocean|boat\\w*|shipwreck|sailing|sailor|atlantic ocean|cruise ship|yacht)\\b",
    "kat": [],
    "inhalt": "\\b(schiffe?s?|ozean\\w*|meer\\w*|segel\\w*|hochsee)\\b"

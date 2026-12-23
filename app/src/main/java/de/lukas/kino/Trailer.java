@@ -98,6 +98,14 @@ final class Trailer {
         }
         if (tr == null) {
             JSONArray rt = film.optJSONArray("RemoteTrailers");
+            if (rt == null) {
+                // kommt aus dem Katalog im Speicher (dort fehlt die Liste, um Platz zu sparen)
+                try {
+                    rt = Jellyfin.get(c).film(film.optString("Id")).optJSONArray("RemoteTrailers");
+                } catch (Exception ignored) {
+                    // dann ohne
+                }
+            }
             String[] best = null;
             for (int i = 0; rt != null && i < rt.length(); i++) {
                 JSONObject t = rt.optJSONObject(i);
