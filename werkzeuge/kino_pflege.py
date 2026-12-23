@@ -1114,12 +1114,12 @@ def befehl_vorwaermen(teil="alles", faeden=2, nur_neue=False):
             erledigt = set()
     neu_gemerkt = []
 
-    def dazu(pfad):
+    def dazu(pfad, arten=(None, WEBP)):
         if pfad in erledigt:
             return
         erledigt.add(pfad)
         neu_gemerkt.append(pfad)
-        for a in (None, WEBP):
+        for a in arten:
             offen.append(ex.submit(eins, (pfad, a)))
             stand["angefragt"] += 1
         # nicht zu viel auf Vorrat (Speicher): warten, wenn mehr als 400 Abrufe offen sind
@@ -1139,8 +1139,9 @@ def befehl_vorwaermen(teil="alles", faeden=2, nur_neue=False):
             if t.get("Logo"):
                 dazu("/Items/{}/Images/Logo?fillHeight=220&quality=90&tag={}".format(i, t["Logo"]))
             if b:
-                for w, qu in ((1920, 85), (1280, 80), (940, 85)):
-                    dazu("/Items/{}/Images/Backdrop/0?fillWidth={}&quality={}&tag={}".format(i, w, qu, b[0]))
+                # am 23.12.2026 nachgemessen: TCL und LG der Eltern holen 1920/85, das leichte LG (Jonas) 1280/80
+                dazu("/Items/{}/Images/Backdrop/0?fillWidth=1920&quality=85&tag={}".format(i, b[0]))
+                dazu("/Items/{}/Images/Backdrop/0?fillWidth=1280&quality=80&tag={}".format(i, b[0]), (WEBP,))
     fotos = None
     if teil in ("alles", "fotos", "ordner"):
         for v in anfrage("/UserViews?" + q(userId=user), key).get("Items") or []:
