@@ -270,7 +270,7 @@ def befehl_katalog(still=False):
     reihen = (kp.lesen(kp.REIHEN_ZIEL).get("reihen") or {})
     zu_reihe = {i: r for r, x in reihen.items() for i in (x.get("filme") or [])}
     leute, leute_nr, daten = [], {}, {}
-    fokus = kp.lesen(BILDFOKUS)
+    fokus, kachel_cfg = kp.lesen(BILDFOKUS), kp.lesen(KACHEL_CFG).get("filme") or {}
 
     def nr(name):
         if name not in leute_nr:
@@ -290,6 +290,8 @@ def befehl_katalog(still=False):
             d["p"] = [nr(n) for n in dict.fromkeys(l)]
         if e["Id"] in zu_reihe:
             d["r"] = zu_reihe[e["Id"]]
+        if (kachel_cfg.get("tmdb:" + tmdb(e)) or kachel_cfg.get("id:" + e["Id"]) or {}).get("ohne_logo"):
+            d["ol"] = 1                                 # nur ein Logo in fremder Sprache da: der Titel steht als Schrift
         q = os.path.join(KACHELN, e["Id"] + ".jpg")
         if os.path.exists(q):
             d["q"] = int(os.path.getmtime(q))
