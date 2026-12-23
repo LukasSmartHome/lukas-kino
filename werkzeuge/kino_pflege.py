@@ -18,7 +18,7 @@
 #                            Ohne --alle nur Filme, die noch nicht in der Liste stehen oder ohne Trailer älter als 7 Tage.
 #   kategorien [--los]       Sammlungen in Jellyfin abgleichen: jeder Film nur in seiner einen Kategorie (kino_katalog.py
 #                            einteilung, seit 23.12.2026). Ohne --los nur anzeigen, was sich ändern würde.
-#   qualitaet [--los]        Jellyfin-Tags „DVD“, „Blu-ray“ (ab 1080p, ohne Kino-Mitschnitte) und „Ripping-Station“ für die Kacheln
+#   qualitaet [--los]        Jellyfin-Tags für die Schilder: „DVD“, „Blu-ray“ (ab 1080p), „DVD 720p“/„Blu-ray 720p“, „Ripping-Station“
 #   filmreihen [--los]       TMDB-Filmreihen (ab 2 Filmen) und „Marvel Cinematic Universe“ als Sammlungen anlegen/ergänzen
 #   reihen [--los]           Filmreihen: Namen aufräumen, Reihenfolge (Episoden), Poster des ersten Films -> /share/kino/reihen.json
 #   hintergrund ID ADRESSE   Hintergrund eines Films von Hand setzen (Bild-Adresse von TMDB); bleibt dann fest
@@ -747,17 +747,46 @@ def befehl_logos(los=False):
 KINO_MITSCHNITT = re.compile(r"(?i)(^|[ ._\-\[(])(cam|hdcam|camrip|ts|hdts|telesync|tc|hdtc|telecine|scr|screener|dvdscr)([ ._\-\])]|$)")
 
 
+HD_GUT = 0.14        # so viele Bit je Bildpunkt braucht ein 720p-Film, damit er als „Blu-ray“ durchgeht (x264: darunter sieht man Klötzchen)
+
+
+def bilddaten(e):
+    """Bit je Bildpunkt des Videos (aus Dateigröße und Laufzeit, die Tonspuren abgezogen; HEVC und AV1 brauchen weniger)."""
+    m = (e.get("MediaSources") or [{}])[0]
+    dauer = (e.get("RunTimeTicks") or m.get("RunTimeTicks") or 0) / 1e7
+    if not m.get("Size") or not dauer:
+        return 0
+    ton, faktor = 0, 1.0
+    for s in m.get("MediaStreams") or []:
+        c = (s.get("Codec") or "").lower()
+        if s.get("Type") == "Audio":
+            ton += 1500000 if c in ("dts", "truehd", "flac", "pcm_s16le") else 450000 if c in ("ac3", "eac3") and (s.get("Channels") or 2) > 2 else 190000
+        elif s.get("Type") == "Video" and c in ("hevc", "av1"):
+            faktor = 1.6
+    video = max(100000, m["Size"] * 8 / dauer - ton)
+    return video * faktor / ((e.get("Width") or 1280) * (e.get("Height") or 720) * 24)
+
+
 def befehl_qualitaet(los=False, still=False):
     """Jellyfin-Tags für die Qualitäts-Kacheln in Lukas Kino (seit 21.11.2026):
     „DVD“ (rote Kachel) für Dateien mit „ [DVD]“ im Namen, „Blu-ray“ (blaue Kachel) für alles ab Full HD
     (1080p und 4K) – außer DVDs und Kino-Mitschnitten (CAM, TS …). Die Reihe „Neu“ zeigt nur Filme mit „Blu-ray“.
+    Seit 23.12.2026 (Wunsch Lukas) hat jeder Film ein Schild: 720p liegt zwischen DVD (576p) und Blu-ray (1080p). Stecken genug
+    Bilddaten in der Datei (HD_GUT), heißt es „Blu-ray 720p“, sonst „DVD 720p“ – die Oberflächen zeigen davon nur „Blu-ray“ oder
+    „DVD“, die Auflösung steht daneben. Eigene Tags, damit die Reihe „Neu“ wie bisher nur Filme ab 1080p zeigt.
     Ändert nur die Jellyfin-Datenbank, nichts auf der Platte. Ohne --los nur anzeigen."""
     key = schluessel()
     user = [u for u in anfrage("/Users", key) if u["Policy"]["IsAdministrator"]][0]["Id"]
-    filme = anfrage("/Items?" + q(userId=user, includeItemTypes="Movie", recursive="true", fields="Path,Tags,Width,Height"),
-                    key).get("Items") or []
-    eigen = ("DVD", "Blu-ray", "Ripping-Station")
-    n, zahl = 0, {"DVD": 0, "Blu-ray": 0, "Ripping-Station": 0}
+    filme, start = [], 0
+    while True:                                      # in Portionen, MediaSources sind groß
+        teil = anfrage("/Items?" + q(userId=user, includeItemTypes="Movie", recursive="true", fields="Path,Tags,Width,Height,MediaSources",
+                                     sortBy="SortName", startIndex=start, limit=150), key).get("Items") or []
+        filme.extend(teil)
+        start += len(teil)
+        if len(teil) < 150:
+            break
+    eigen = ("DVD", "Blu-ray", "DVD 720p", "Blu-ray 720p", "Ripping-Station")
+    n, zahl = 0, {t: 0 for t in eigen}
     for e in filme:
         pfad = e.get("Path") or ""
         datei = os.path.basename(pfad)
@@ -767,7 +796,12 @@ def befehl_qualitaet(los=False, still=False):
         rip = "/Ripping-Station/" in pfad
         dvd = " [DVD]" in datei or (rip and 0 < h < 700 and w < 1100)
         bd = not dvd and (h >= 1000 or w >= 1900) and not KINO_MITSCHNITT.search(os.path.splitext(datei)[0])
-        soll = (["DVD"] if dvd else []) + (["Blu-ray"] if bd else []) + (["Ripping-Station"] if rip else [])
+        if not dvd and not bd:                       # Kino-Mitschnitte und alles unter 720p: DVD; 720p nach der Datenmenge
+            hd = (h >= 700 or w >= 1200) and not KINO_MITSCHNITT.search(os.path.splitext(datei)[0])
+            soll = ["Blu-ray 720p" if hd and bilddaten(e) >= HD_GUT else "DVD 720p" if hd else "DVD"]
+        else:
+            soll = ["DVD"] if dvd else ["Blu-ray"]
+        soll += ["Ripping-Station"] if rip else []
         for t in soll:
             zahl[t] += 1
         if sorted(t for t in tags if t in eigen) == sorted(soll):
@@ -781,8 +815,7 @@ def befehl_qualitaet(los=False, still=False):
             voll["Tags"] = [t for t in (voll.get("Tags") or []) if t not in eigen] + soll
             anfrage("/Items/{}".format(e["Id"]), key, "POST", voll)
     if not still:
-        print("Qualität: {} DVD, {} Blu-ray, {} Ripping-Station, {} {}".format(zahl["DVD"], zahl["Blu-ray"], zahl["Ripping-Station"],
-                                                                              n, "geändert" if los else "zu ändern"))
+        print("Qualität: {}, {} {}".format(", ".join("{} {}".format(z, t) for t, z in zahl.items()), n, "geändert" if los else "zu ändern"))
     return n
 
 

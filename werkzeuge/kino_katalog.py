@@ -30,7 +30,7 @@ KATEGORIEN = ["Abenteuer", "Action", "Drama", "Fantasy", "Historienfilme", "Horr
               "Krimi", "Liebesfilme", "Mystery", "Science-Fiction", "Space", "Thriller", "Western"]
 KACHEL_KATEGORIEN = list(KATEGORIEN)  # Querformat-Wand im Netflix-Stil: seit 23.12.2026 überall (vorher Test nur bei Horror)
 EINZELN = ["Horror"]                  # hier steht jeder Film einzeln, sonst eine Filmreihe als eine Kachel am Ende der Wand
-PILOT_ANSICHT = ["Horror"]            # neue Filmansicht (Bild mit eigenem Platz, „Passt dazu“) – Pilot, gefällt sie: alle
+NEUE_ANSICHT = list(KATEGORIEN)       # neue Filmansicht (Bild mit eigenem Platz, „Passt dazu“): erst Pilot bei Horror, seit 23.12.2026 alle
 BILDFOKUS = os.path.join(kp.WERK, "bildfokus.json")      # Gesichter und Motive je Hintergrundbild: {ID: {"b": Bild, "g": [...], "m": [...]}}
 
 
@@ -303,7 +303,7 @@ def befehl_katalog(still=False):
         daten[i]["a"] = l
     rq = {i: int(os.path.getmtime(os.path.join(KACHELN, i + ".jpg"))) for i in reihen if os.path.exists(os.path.join(KACHELN, i + ".jpg"))}
     kp_out = {"stand": time.strftime("%Y-%m-%d %H:%M"), "hinweis": "kino_katalog.py katalog", "kategorien": KATEGORIEN,
-              "quer": KACHEL_KATEGORIEN, "quer_einzeln": EINZELN, "quer_reihen": rq, "ansicht": PILOT_ANSICHT, "themen": [{"n": th["name"], "w": [w for w in norm(th["worte"]).split() if len(w) > 1 and w not in ("der", "die", "das", "des", "und")]} for th in themen], "leute": leute, "filme": daten}
+              "quer": KACHEL_KATEGORIEN, "quer_einzeln": EINZELN, "quer_reihen": rq, "ansicht": NEUE_ANSICHT, "themen": [{"n": th["name"], "w": [w for w in norm(th["worte"]).split() if len(w) > 1 and w not in ("der", "die", "das", "des", "und")]} for th in themen], "leute": leute, "filme": daten}
     tmp = KATALOG + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(kp_out, f, ensure_ascii=False, separators=(",", ":"))
@@ -333,7 +333,7 @@ def motiv_bereich(x):
     return None
 
 
-QUALITAET = {"dvd", "blu-ray", "ripping-station"}
+QUALITAET = {"dvd", "blu-ray", "ripping-station", "dvd 720p", "blu-ray 720p"}
 
 
 def aehnliche(filme, kat, zu_reihe, wie_viele=8):
@@ -394,14 +394,18 @@ def _holen(pfad, key):
 
 
 def logo_art(lo):
-    """Wie ein Logo auf dunklem Grund lesbar wird: "" (passt so), "weiss" (dunkel und einfarbig: ganz weiß) oder "schein" (dunkel mit
-    hellen oder bunten Teilen, z. B. Jurassic World – ganz weiß wäre nur ein weißer Klecks). Gleiche Idee wie Logo.java am TCL."""
-    h = lo.convert("RGB").convert("L").histogram(lo.getchannel("A").point(lambda q: 255 if q > 100 else 0))
+    """Wie ein Logo auf dunklem Grund lesbar wird: "" (passt so), "weiss" (dunkle Schrift: ganz weiß färben) oder "schein" (dunkle
+    Plakette mit Schrift darin, z. B. Jurassic World – weiß gefärbt bliebe davon nur ein weißer Klecks; bekommt einen hellen Schein)."""
+    from PIL import ImageChops, ImageFilter
+    g, a = lo.convert("RGB").convert("L"), lo.getchannel("A")
+    h = g.histogram(a.point(lambda q: 255 if q > 100 else 0))
     n = sum(h) or 1
-    mittel, lesbar = sum(i * z for i, z in enumerate(h)) / n, sum(h[70:]) / n
-    if lesbar < 0.06:
-        return "weiss"
-    return "schein" if mittel < 88 and lesbar < 0.62 else ""
+    if sum(i * z for i, z in enumerate(h)) / n >= 88:
+        return ""
+    # Kanten im Inneren der Fläche: viele davon und kaum Ränder = Plakette, sonst Schriftzug
+    innen = a.point(lambda q: 255 if q > 200 else 0).filter(ImageFilter.MinFilter(5))
+    d = ImageChops.lighter(ImageChops.difference(g, ImageChops.offset(g, 2, 0)), ImageChops.difference(g, ImageChops.offset(g, 0, 2))).histogram(innen)
+    return "schein" if sum(d) >= 0.9 * n and sum(d[60:]) >= 0.08 * sum(d) else "weiss"
 
 
 def kachel_bauen(bild, logo, titel, fokus=(0.5, 0.38), zoom=1.0, hell=1.0, weiss=False):
@@ -436,7 +440,7 @@ def kachel_bauen(bild, logo, titel, fokus=(0.5, 0.38), zoom=1.0, hell=1.0, weiss
         f = min(LB / lo.width, LH / lo.height, (ziel / (lo.width * lo.height)) ** 0.5)
         lo = lo.resize((max(1, round(lo.width * f)), max(1, round(lo.height * f))), Image.LANCZOS)
         a = lo.getchannel("A")
-        art = "weiss" if weiss else logo_art(lo)
+        art = "weiss" if weiss else logo_art(logo.convert("RGBA"))
         if art == "weiss":
             hell_lo = Image.new("RGBA", lo.size, (255, 255, 255, 0))
             hell_lo.putalpha(a)
