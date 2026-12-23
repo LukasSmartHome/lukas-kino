@@ -641,7 +641,7 @@ public class FilmeActivity extends Activity {
             JSONObject k = samml.optJSONObject(i);
             if (k == null) continue;
             if (istGenre(k)) genres.add(k);
-            else reihenL.add(alsFilmreihe(k));
+            else if (mehrereFilme(k)) reihenL.add(alsFilmreihe(k));
         }
         filmreihen = reihenL;
         if (!genres.isEmpty() || !reihenL.isEmpty() || Gesehen.anzahl() > 0 || qk) {
@@ -974,6 +974,13 @@ public class FilmeActivity extends Activity {
 
     static JSONObject reiheInfo(JSONObject e) {
         return e == null ? null : reihenInfo.optJSONObject(e.optString("Id"));
+    }
+
+    /** Eine „Filmreihe“, von der nur ein Film da ist, ist keine – der Film steht dann ganz normal in seiner Kategorie. */
+    static boolean mehrereFilme(JSONObject e) {
+        JSONObject ri = reiheInfo(e);
+        JSONArray f = ri == null ? null : ri.optJSONArray("filme");
+        return f == null || f.length() > 1;
     }
 
     /** Name einer Filmreihe zu ihrer Jellyfin-ID (für die Suche: „Eberhofer“, „Marvel“) oder leer. */

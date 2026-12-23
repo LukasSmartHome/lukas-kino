@@ -59,14 +59,15 @@
   const POSTER = 0, QUER = 1;
 
   const FELDER = 'Overview,Genres,OfficialRating,CommunityRating,ProductionYear,RunTimeTicks,'
-    + 'ImageTags,BackdropImageTags,UserData,ChildCount,OriginalTitle,ParentBackdropImageTags,DateCreated,PremiereDate,EndDate,ProviderIds,RemoteTrailers,Tags';
+    + 'ImageTags,BackdropImageTags,UserData,ChildCount,OriginalTitle,ParentBackdropImageTags,DateCreated,PremiereDate,EndDate,ProviderIds,RemoteTrailers,Tags,Width,Height';
   const FELDER_FOTO = 'ImageTags,ChildCount,DateCreated,PremiereDate,RunTimeTicks,UserData,Width,Height';
 
   const FARBEN = {
     'Action': '#E3261B', 'Komödien': '#FFC61A', 'Horror': '#4A0F5E', 'Thriller': '#3B414B',
     'Science-Fiction': '#1592C4', 'Krimi': '#1D438F', 'Drama': '#8E2345', 'Abenteuer': '#2E8B3F',
     'Fantasy': '#6A3DE8', 'Mystery': '#2F6E73', 'Liebesfilme': '#E8508D', 'Familie & Animation': '#3E9BF0',
-    'Kindheit': '#3E9BF0', 'Familie und Animation': '#3E9BF0', 'Kriegsfilme': '#5E6B2B', 'Historienfilme': '#9C7442', 'Western': '#E9A23B'
+    'Kindheit': '#3E9BF0', 'Familie und Animation': '#3E9BF0', 'Kriegsfilme': '#5E6B2B', 'Historienfilme': '#9C7442', 'Western': '#E9A23B',
+    'Space': '#3A2C86'
   };
 
   // Oben in der Seitenleiste die Apps des Fernsehers (seit 04.11.2026, wie am TCL), dann Suche und die Bereiche.
@@ -391,111 +392,526 @@
     return begrenzen(p / 100, 0, 1);
   }
 
-  // ------------------------------------------------------------------ Unscharfe Suche (aus Suche.java)
+  // ------------------------------------------------------------------ Suche wie bei Netflix (aus Suche.java, seit 23.12.2026)
+  // Findet nicht nur Titel, sondern auch Themen („Weltraum“ → Star Wars, Attraction, Der Marsianer …), Schauspieler und
+  // Regisseure, Kategorien, Jahre und Wörter aus der Beschreibung. Reihenfolge: Titel > Person > Thema/Kategorie >
+  // Beschreibung. Tippfehler sind erlaubt, aber nur eng und nur, wenn es sonst (fast) nichts Passendes gibt.
+  // Alles wird einmal vorbereitet (Index), eine Suche über 900 Filme dauert dann nur wenige Millisekunden.
+  // Gleiche Regeln wie am TCL – wer hier etwas ändert, ändert es auch in Suche.java.
 
-  const Suche = {
-    normal: function (s) {
+  const Suche = (function () {
+    const TITEL = 1, PERSON = 2, THEMA = 3, INHALT = 4, AEHNLICH = 5;
+    const KATEGORIE = 4300, KATEGORIE_ANFANG = 3500, MITTEN = 2200;
+
+    /** Füllwörter: zählen nicht, wenn noch etwas anderes dasteht („Filme mit Hunden“ → Hunden). */
+    const FUELL = ['film', 'filme', 'mit', 'ueber', 'von', 'der', 'die', 'das', 'den', 'dem', 'ein', 'eine', 'einem', 'und', 'im', 'in',
+      'am', 'auf', 'zu', 'the', 'a', 'of', 'wo', 'was', 'gute', 'guter'];
+    /** Themen, die auf halb Hollywood passen – als „verwandt“ sagen sie nichts. */
+    const ALLERWELT = ['Familie', 'Liebe', 'Überleben', 'Roadtrip', 'Krieg', 'Mord', 'Slasher', 'Parodie & Satire', 'Wahre Begebenheit',
+      'Superhelden', 'Teenager'];
+    /** Alltagswörter → Kategorie („was Lustiges“, „gruselig“). Ab fünf Buchstaben reicht der Wortanfang. */
+    const KATEGORIE_WORT = [
+      ['komoedien', 'lustig', 'lustige', 'lustiges', 'witzig', 'comedy', 'lachen', 'komisch'],
+      ['horror', 'gruselig', 'grusel', 'gruselfilm', 'gruselfilme', 'schocker', 'angst'],
+      ['thriller', 'spannend', 'spannung', 'nervenkitzel'],
+      ['liebesfilme', 'romantisch', 'romantik', 'romanze', 'romanzen', 'liebesfilm'],
+      ['historienfilme', 'historisch', 'historie'],
+      ['western', 'wildwest'],
+      ['kindheit', 'zeichentrick', 'zeichentrickfilm', 'trickfilm', 'animationsfilm']];
+    /** Wie man es sagt → wie es in den Daten steht. */
+    const ANDERS = {
+      'scifi': 'science fiction', 'sci fi': 'science fiction', 'sf': 'science fiction', 'formel 1': 'rennen', 'formel eins': 'rennen',
+      'bully': 'herbig', 'arnie': 'schwarzenegger', 'schwarzi': 'schwarzenegger', 'sly': 'stallone', 'jlo': 'jennifer lopez',
+      'u boot': 'uboot', 'wilder westen': 'western', '2 weltkrieg': 'zweiter weltkrieg', '1 weltkrieg': 'erster weltkrieg' };
+
+    /** Kleinschreibung, Umlaute ausgeschrieben, Akzente weg, Satzzeichen weg, Leerzeichen zusammengefasst. */
+    function normal(s) {
       if (!s) return '';
-      let t = String(s).toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
-        .replace(/&/g, ' und ');
-      if (t.normalize) t = t.normalize('NFD').replace(/[̀-ͯ]+/g, '');
-      return t.replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
-    },
-    kompakt: function (s) { return s.replace(/ /g, ''); },
-    erlaubt: function (n) { return n <= 3 ? 0 : n <= 5 ? 1 : n <= 8 ? 2 : 3; },
+      let t = String(s).toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/&/g, ' und ');
+      if (t.normalize) t = t.normalize('NFD').replace(/[\u0300-\u036f]+/g, '');
+      return t.replace(/[^a-z0-9]+/g, ' ').trim();
+    }
 
-    punkte: function (anfrage, titel) {
-      const q = this.normal(anfrage);
-      if (!q) return 0;
-      const qk = this.kompakt(q);
+    // ---------------- Index
+
+    function Index(themen) {
+      this.alle = [];
+      this.themen = themen;                               // [{ n: Name, w: [Suchwörter] }]
+      this.themaZahl = themen.map(function () { return 0; });
+      this.leuteZahl = new Map();                         // Name → Anzahl Filme
+      this.leuteNormal = new Map();
+    }
+
+    /** x: { wert, titel, original, kategorie, reihe, genres, leute, themen, stark, inhalt, jahr, note } */
+    Index.prototype.dazu = function (x) {
+      const self = this, t = normal(x.titel);
+      let o = normal(x.original);
+      if (o === t) o = '';
+      const e = { wert: x.wert, titel: ' ' + t + ' ', original: ' ' + o + ' ', titelK: t.replace(/ /g, ''), originalK: o.replace(/ /g, '') };
+      e.worte = Array.from(new Set(t.split(' ').concat(o ? o.split(' ') : [])));
+      let l = ' ';
+      x.leute.forEach(function (n) {
+        let nn = self.leuteNormal.get(n);
+        if (nn === undefined) {
+          nn = normal(n);
+          self.leuteNormal.set(n, nn);
+        }
+        l += nn + '  ';
+        self.leuteZahl.set(n, (self.leuteZahl.get(n) || 0) + 1);
+      });
+      e.leute = l;
+      e.kategorie = ' ' + normal(x.kategorie) + ' ';
+      e.kategorieName = x.kategorie || '';
+      e.reihe = ' ' + normal(x.reihe) + ' ';
+      e.gattung = ' ' + x.genres.map(normal).join(' ') + ' ';
+      e.themen = x.themen;
+      e.stark = x.stark;
+      x.themen.forEach(function (i) { if (i >= 0 && i < self.themaZahl.length) self.themaZahl[i]++; });
+      e.inhalt = ' ' + normal(x.inhalt) + ' ';
+      e.jahrZahl = x.jahr || 0;
+      e.jahr = String(x.jahr || 0);
+      e.note = x.note || 0;
+      this.alle.push(e);
+    };
+
+    /** Neueste Fassung eines Films einsetzen (gleiche Reihenfolge, gleiche Suchwörter). */
+    Index.prototype.ersetzen = function (alt, neu) {
+      this.alle.forEach(function (e) { if (e.wert === alt) e.wert = neu; });
+    };
+
+    // ---------------- Suchen
+
+    /** Passt das Wort zu einem Thema? Ganz genau (auch gebeugt: „Hunden“) = 2, Wortanfang = 1, sonst 0. */
+    function themaPasst(t, w) {
       let best = 0;
-      for (let i = 0; i < titel.length; i++) {
-        const roh = titel[i];
-        if (!roh) continue;
-        const t = this.normal(roh), tk = this.kompakt(t);
-        let p = 0;
-        if (t.indexOf(q) === 0 || tk.indexOf(qk) === 0) p = 1000 - Math.min(200, t.length - q.length);
-        else if (this.wortAnfang(t, q)) p = 900 - Math.min(200, t.length - q.length);
-        else if (t.indexOf(q) >= 0 || tk.indexOf(qk) >= 0) p = 800 - Math.min(200, t.length - q.length);
-        else {
-          const fehler = Math.min(this.abstandIrgendwo(qk, tk), this.wortAbstand(q, t));
-          if (fehler <= this.erlaubt(qk.length)) p = 600 - fehler * 120 - Math.min(100, Math.abs(tk.length - qk.length));
-        }
-        best = Math.max(best, p);
+      for (let i = 0; i < t.w.length; i++) {
+        const s = t.w[i];
+        if (s === w) return 2;
+        if (w.length >= 4 && s.length >= 4 && w.indexOf(s) === 0 && w.length - s.length <= 2) best = 2;
+        else if (w.length >= 3 && s.indexOf(w) === 0) best = Math.max(best, s.length - w.length <= 2 && w.length >= 4 ? 2 : 1);
       }
       return best;
-    },
+    }
 
-    wortAnfang: function (t, q) {
-      const ws = t.split(' ');
-      for (let i = 0; i < ws.length; i++) if (ws[i].indexOf(q) === 0) return true;
-      const qs = q.split(' ');
-      if (qs.length < 2) return false;
-      for (let a = 0; a < qs.length; a++) {
-        let gef = false;
-        for (let b = 0; b < ws.length; b++) if (ws[b].indexOf(qs[a]) === 0) { gef = true; break; }
-        if (!gef) return false;
+    /** Wort in der Beschreibung: genau oder mit kurzer Endung („Hund“ → Hunde, aber nicht hundert). */
+    function imInhalt(inhalt, w) {
+      let i = -1;
+      while ((i = inhalt.indexOf(w, i + 1)) >= 0) {
+        if (inhalt[i - 1] === ' ' && inhalt.indexOf(' ', i) - i - w.length <= 2) return true;
       }
-      return true;
-    },
+      return false;
+    }
 
-    wortAbstand: function (q, t) {
-      const ws = t.split(' '), qq = q.replace(/ /g, '');
-      let best = Infinity;
+    function wortVorbereiten(w, letztes, ix) {
+      const x = { w: w, s: ' ' + w, letztes: letztes, kategorie: null, von: 0, bis: 0 };
+      x.passt = ix.themen.map(function (t) { return themaPasst(t, w); });
+      KATEGORIE_WORT.forEach(function (k) {
+        for (let i = 1; i < k.length; i++) if (k[i] === w || (w.length >= 5 && k[i].indexOf(w) === 0)) x.kategorie = ' ' + k[0] + ' ';
+      });
+      const m = /^(\d\d)?(\d0)er$/.exec(w);               // „90er“, „1990er“, „2000er“
+      if (m) {
+        const z = Number((m[1] || '') + m[2]);
+        x.von = m[1] ? z : z >= 30 ? 1900 + z : 2000 + z;
+        x.bis = x.von + 9;
+      }
+      return x;
+    }
+
+    function vergleiche(a, b) { return b.punkte - a.punkte || b.e.note - a.e.note || b.e.jahrZahl - a.e.jahrZahl; }
+
+    function suchen(anfrage, ix, max) {
+      const erg = { liste: [], kopf: 'Treffer', vorschlaege: [] };
+      let q = normal(anfrage);
+      if (!q || !ix) return erg;
+      if (Object.prototype.hasOwnProperty.call(ANDERS, q)) q = ANDERS[q];
+      const qk = q.replace(/ /g, '');
+      let ws = q.split(' ');
+      if (ws.length > 1) {
+        const ohne = ws.filter(function (w) { return FUELL.indexOf(w) < 0; });
+        if (ohne.length) ws = ohne;
+      }
+      const wo = ws.map(function (w, i) { return wortVorbereiten(w, i === ws.length - 1, ix); });
+      const l = [];
+      ix.alle.forEach(function (e) {
+        const f = bewerten(e, q, qk, wo);
+        if (f) l.push(f);
+      });
+      // Tippfehler nur, wenn es sonst (fast) nichts gibt: ein bis zwei falsche Buchstaben, nie quer durchs Wort
+      let gut = 0;
+      l.forEach(function (f) { if (f.art !== INHALT) gut++; });
+      if (gut < 3 && qk.length >= 4) {
+        const da = new Set(l.map(function (f) { return f.e; }));
+        ix.alle.forEach(function (e) {
+          if (da.has(e)) return;
+          const d = fehler(e, qk, ws);
+          if (d < 99) l.push({ e: e, punkte: 900 - d * 200, art: AEHNLICH });
+        });
+      }
+      if (!l.length && qk.length >= 5) {
+        // gar nichts: vielleicht ein Name mit Tippfehler („scharzenegger“)
+        let wer = null, besteD = 99;
+        ix.leuteNormal.forEach(function (nn, name) {
+          let d = 0;
+          const teile = nn.split(' ');
+          for (let i = 0; i < ws.length; i++) {
+            const w = ws[i], g = w.length <= 3 ? 0 : w.length <= 6 ? 1 : 2;
+            let b = 99;
+            for (let k = 0; k < teile.length; k++) b = Math.min(b, abstand(w, teile[k], g));
+            d += b;
+          }
+          if (d < besteD || (d === besteD && d < 99 && ix.leuteZahl.get(name) > ix.leuteZahl.get(wer))) {
+            besteD = d;
+            wer = name;
+          }
+        });
+        if (besteD <= 3 && wer != null) {
+          const n = ' ' + ix.leuteNormal.get(wer) + ' ';
+          ix.alle.forEach(function (e) { if (e.leute.indexOf(n) >= 0) l.push({ e: e, punkte: 800, art: PERSON }); });
+          l.sort(vergleiche);
+          erg.liste = l.map(function (f) { return f.e.wert; });
+          erg.kopf = 'Mit ' + wer;
+          return erg;
+        }
+      }
+      l.sort(vergleiche);
+      erg.liste = l.slice(0, max).map(function (f) { return f.e.wert; });
+      kopfUndVorschlaege(erg, ix, l, q, ws, wo[wo.length - 1]);
+      return erg;
+    }
+
+    function bewerten(e, q, qk, ws) {
+      // 1. die ganze Eingabe im Titel
+      let p = titelPunkte(e.titel, e.titelK, q, qk);
+      if (p === 0 && e.originalK.length > 0) {
+        p = titelPunkte(e.original, e.originalK, q, qk);
+        if (p > 0) p -= 400;
+      }
+      if (p === 0 && q.length >= 3 && e.reihe.indexOf(' ' + q) >= 0) p = 6000;     // „Eberhofer“, „Marvel“: Name der Filmreihe
+      if (p > 0) return { e: e, punkte: p, art: TITEL };
+      if (ws.length > 1 && qk.length >= 6 && e.leute.indexOf(' ' + qk) >= 0) return { e: e, punkte: 3900, art: PERSON };   // „di caprio“
+      const f = wortweise(e, ws);
+      // 3. mitten in einem Wort des Titels („königin“ → Eiskönigin), aber nach allem Genaueren
+      if ((!f || f.punkte < MITTEN) && qk.length >= 5 && (e.titelK.indexOf(qk) >= 0 || e.originalK.indexOf(qk) >= 0)) {
+        return { e: e, punkte: MITTEN, art: TITEL };
+      }
+      return f;
+    }
+
+    function wortweise(e, ws) {
+      // 2. Wort für Wort: jedes muss irgendwo passen (Titel, Leute, Kategorie, Thema, Jahr, Beschreibung) – der beste Fund zählt
+      let summe = 0, art = TITEL;
       for (let i = 0; i < ws.length; i++) {
-        best = Math.min(best, this.damerau(qq, ws[i]));
-        if (i + 1 < ws.length) best = Math.min(best, this.damerau(qq, ws[i] + ws[i + 1]));
+        const x = ws[i], w = x.w, s = x.s, n = w.length;
+        let b = 0, a = 0;
+        if (e.titel.indexOf(s) >= 0 || e.original.indexOf(s) >= 0) {
+          b = 5000;
+          a = TITEL;
+        } else if ((n === 4 && w === e.jahr) || (x.von > 0 && e.jahrZahl >= x.von && e.jahrZahl <= x.bis)) {
+          b = 4600;
+          a = TITEL;
+        } else if (n >= 3 && e.reihe.indexOf(s) >= 0) {
+          b = 4500;
+          a = TITEL;
+        } else if ((n >= 3 && e.kategorie.indexOf(s + ' ') >= 0) || (x.kategorie != null && x.kategorie === e.kategorie)) {
+          b = KATEGORIE;                                                      // „Space“, „Horror“, „lustig“: vor Kevin Spacey
+          a = THEMA;
+        } else {
+          let t = 0, st = 0;
+          for (let k = 0; k < e.themen.length; k++) t = Math.max(t, x.passt[e.themen[k]] || 0);
+          if (t > 0) for (let k = 0; k < e.stark.length; k++) st = Math.max(st, x.passt[e.stark[k]] || 0);
+          if (n >= 3 && e.leute.indexOf(s + ' ') >= 0) {
+            b = 4000;
+            a = PERSON;
+          } else if (t === 2) {
+            b = st === 2 ? 3900 : 3800;                                       // „hai“: Haie vor Hailee Steinfeld
+            a = THEMA;
+          } else if (n >= 3 && x.letztes && e.leute.indexOf(s) >= 0) {
+            b = 3700;
+            a = PERSON;
+          } else if (n >= 3 && e.kategorie.indexOf(s) >= 0) {
+            b = KATEGORIE_ANFANG;
+            a = THEMA;
+          } else if (n >= 3 && e.gattung.indexOf(s) >= 0) {
+            b = 3000;
+            a = THEMA;
+          } else if (t === 1) {
+            b = st === 1 ? 2500 : 2400;
+            a = THEMA;
+          } else if (n >= 4 && imInhalt(e.inhalt, w)) {
+            b = 1500;
+            a = INHALT;
+          }
+        }
+        if (b === 0) return null;
+        summe += b;
+        art = Math.max(art, a);
       }
-      return best;
-    },
+      return { e: e, punkte: Math.floor(summe / ws.length), art: art };
+    }
 
-    abstandIrgendwo: function (q, t) {
-      const m = q.length, n = t.length;
-      if (m === 0) return 0;
-      if (n === 0) return m;
-      const d = [];
-      for (let i = 0; i <= m; i++) { d.push(new Array(n + 1)); d[i][0] = i; }
-      for (let j = 0; j <= n; j++) d[0][j] = 0;
-      for (let i = 1; i <= m; i++) {
-        for (let j = 1; j <= n; j++) {
-          const k = q[i - 1] === t[j - 1] ? 0 : 1;
-          let v = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + k);
-          if (i > 1 && j > 1 && q[i - 1] === t[j - 2] && q[i - 2] === t[j - 1]) v = Math.min(v, d[i - 2][j - 2] + 1);
-          d[i][j] = v;
+    function titelPunkte(t, tk, q, qk) {
+      const vorn = t.indexOf(q, 1) === 1;
+      if (vorn && t.length - 2 === q.length) return 10000;                                  // genau dieser Titel
+      if (vorn) return 9000 - Math.min(300, t.length - q.length);                           // Titel beginnt so
+      if (qk.length >= 2 && tk.indexOf(qk) === 0) return 8600 - Math.min(300, tk.length - qk.length);   // „spiderman“
+      const i = t.indexOf(' ' + q);
+      if (i >= 0) return 8000 - Math.min(300, i) - (t[i + 1 + q.length] === ' ' ? 0 : 60);  // ein Wort beginnt so
+      return 0;
+    }
+
+    /** Anzahl Tippfehler, wenn die Eingabe zu Wörtern im Titel passt, sonst 99. */
+    function fehler(e, qk, ws) {
+      let gesamt = 0;
+      for (let i = 0; i < ws.length; i++) {
+        const w = ws[i], grenze = w.length <= 3 ? 0 : w.length <= 6 ? 1 : w.length <= 9 ? 2 : 3;
+        let best = 99;
+        for (let k = 0; k < e.worte.length; k++) {
+          const x = e.worte[k];
+          if (x.length < 3 && x !== w) continue;
+          let d = abstand(w, x, grenze);
+          // beim Tippen noch nicht fertig: gegen den Wortanfang halten
+          if (d > grenze && x.length > w.length && w.length >= 5) d = abstand(w, x.substring(0, w.length), Math.min(1, grenze));
+          if (d <= grenze) best = Math.min(best, d);
+        }
+        if (best > grenze) {
+          gesamt = 99;
+          break;
+        }
+        gesamt += best;
+      }
+      if (gesamt >= 99 && qk.length >= 6) {
+        // zusammengeschrieben und vertippt („spiderrman“)
+        const g = qk.length <= 8 ? 1 : 2, l = [e.titelK, e.originalK];
+        for (let i = 0; i < 2; i++) {
+          const k = l[i];
+          if (k.length < qk.length - 2) continue;
+          const d = abstand(qk, k.length > qk.length ? k.substring(0, qk.length) : k, g);
+          if (d <= g) return d;
         }
       }
-      let best = Infinity;
-      for (let j = 0; j <= n; j++) best = Math.min(best, d[m][j]);
-      return best;
-    },
+      return gesamt;
+    }
 
-    damerau: function (a, b) {
-      const m = a.length, n = b.length, d = [];
-      for (let i = 0; i <= m; i++) { d.push(new Array(n + 1)); d[i][0] = i; }
-      for (let j = 0; j <= n; j++) d[0][j] = j;
+    /** Änderungen von a nach b (vertauschte Nachbarn = 1), bricht ab, sobald es mehr als grenze werden. */
+    function abstand(a, b, grenze) {
+      const m = a.length, n = b.length;
+      if (Math.abs(m - n) > grenze) return 99;
+      let v2 = new Array(n + 1), v1 = new Array(n + 1), v = new Array(n + 1);
+      for (let j = 0; j <= n; j++) v1[j] = j;
       for (let i = 1; i <= m; i++) {
+        v[0] = i;
+        let klein = i;
         for (let j = 1; j <= n; j++) {
           const k = a[i - 1] === b[j - 1] ? 0 : 1;
-          let v = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + k);
-          if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, d[i - 2][j - 2] + 1);
-          d[i][j] = v;
+          let x = Math.min(v1[j] + 1, v[j - 1] + 1, v1[j - 1] + k);
+          if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) x = Math.min(x, v2[j - 2] + 1);
+          v[j] = x;
+          if (x < klein) klein = x;
         }
+        if (klein > grenze) return 99;
+        const t = v2;
+        v2 = v1;
+        v1 = v;
+        v = t;
       }
-      return d[m][n];
-    },
-
-    suchen: function (anfrage, alle, max) {
-      const l = [];
-      for (let i = 0; i < alle.length; i++) {
-        const e = alle[i];
-        const p = this.punkte(anfrage, [e.Name, e.OriginalTitle]);
-        if (p > 0) l.push({ e: e, p: p, t: e.Name || '' });
-      }
-      l.sort(function (a, b) { return a.p !== b.p ? b.p - a.p : a.t.toLowerCase().localeCompare(b.t.toLowerCase()); });
-      return l.slice(0, max).map(function (x) { return x.e; });
+      return v1[n];
     }
-  };
+
+    // ---------------- Überschrift und Vorschläge
+
+    /** Vorschläge, solange noch nichts getippt ist – passend zur Jahreszeit. monat 1 bis 12. */
+    function anfang(ix, monat) {
+      const l = [];
+      [monat >= 11 ? 'Weihnachten' : monat === 10 ? 'Halloween' : 'Superhelden', 'Weltraum', 'Agenten', 'Wahre Begebenheit', 'Zombies',
+        'Zeitreise', 'Superhelden'].forEach(function (n) {
+        ix.themen.forEach(function (t, k) { if (t.n === n && ix.themaZahl[k] >= 3 && l.indexOf(n) < 0 && l.length < 5) l.push(n); });
+      });
+      return l;
+    }
+
+    function kopfUndVorschlaege(erg, ix, l, q, ws, letztes) {
+      const w = letztes.w, pl = letztes.passt;
+      // Themen, die mit dem Getippten anfangen – das meiste zuerst
+      const th = [], name = {};
+      ix.themen.forEach(function (t, k) {
+        const nn = normal(t.n);
+        if (ix.themaZahl[k] > 0 && (pl[k] > 0 || (w.length === 2 && nn.indexOf(w) === 0))) {
+          th.push(k);
+          name[k] = nn.indexOf(w) === 0;
+        }
+      });
+      th.sort(function (a, b) {
+        if (name[a] !== name[b]) return name[a] ? -1 : 1;
+        return pl[b] - pl[a] || ix.themaZahl[b] - ix.themaZahl[a] || a - b;
+      });
+      // Leute, deren Vor- oder Nachname so anfängt (mindestens zwei Filme)
+      const leute = [];
+      if (w.length >= 3) {
+        ix.leuteNormal.forEach(function (nn, n) {
+          if (ix.leuteZahl.get(n) < 2) return;
+          const s = ' ' + nn;
+          if (ws.every(function (t) { return s.indexOf(' ' + t) >= 0; })) leute.push(n);
+        });
+        leute.sort(function (a, b) { return ix.leuteZahl.get(b) - ix.leuteZahl.get(a) || (a < b ? -1 : a > b ? 1 : 0); });
+      }
+      // genau der Name eines Themas (zum Beispiel über einen Vorschlag gewählt): dann steht das auch oben, selbst wenn ein Titel so heißt
+      let genau = -1, imThema = 0;
+      ix.themen.forEach(function (t, k) { if (ix.themaZahl[k] >= 3 && normal(t.n) === q) genau = k; });
+      if (genau >= 0) l.forEach(function (f) { if (f.art === THEMA) imThema++; });
+      if (imThema < 3) genau = -1;
+      const v = new Map();
+      th.forEach(function (k) { if (v.size < 3) v.set(normal(ix.themen[k].n), ix.themen[k].n); });
+      leute.forEach(function (p) { if (v.size < 5) v.set(normal(p), p); });
+      th.forEach(function (k) { if (v.size < 5) v.set(normal(ix.themen[k].n), ix.themen[k].n); });
+      v.delete(q);
+      if (leute.length === 1 && !th.length) v.clear();   // nur eine Person passt: steht schon in der Überschrift
+      // Platz übrig: verwandte Themen aus den Treffern („Weltraum“ → Außerirdische, Roboter & KI)
+      if (v.size < 4 && l.length >= 5 && (genau >= 0 || l[0].art !== TITEL) && l[0].art !== AEHNLICH) {
+        const n = ix.themen.map(function () { return 0; });
+        l.forEach(function (f) { if (f.art !== INHALT) f.e.themen.forEach(function (k) { if (k >= 0 && k < n.length) n[k]++; }); });
+        const nah = [];
+        n.forEach(function (z, k) { if (z >= 4 && k !== genau && th.indexOf(k) < 0 && ALLERWELT.indexOf(ix.themen[k].n) < 0) nah.push(k); });
+        nah.sort(function (a, b) { return n[b] * n[b] / ix.themaZahl[b] - n[a] * n[a] / ix.themaZahl[a] || a - b; });
+        nah.forEach(function (k) { if (v.size < 4) v.set(normal(ix.themen[k].n), ix.themen[k].n); });
+      }
+      erg.vorschlaege = Array.from(v.values());
+
+      if (!l.length) {
+        erg.kopf = 'Nichts gefunden';
+        return;
+      }
+      const art = l[0].art;
+      let katName = null;                               // genau der Name einer Kategorie, auch wenn ein Titel so anfängt
+      l.forEach(function (f) { if (f.punkte === KATEGORIE && f.e.kategorie === ' ' + q + ' ') katName = f.e.kategorieName; });
+      if (katName == null && ws.length > 1) l.forEach(function (f) { if (f.e.kategorie === ' ' + q + ' ') katName = f.e.kategorieName; });
+      if (katName != null) erg.kopf = 'Kategorie ' + katName;
+      else if (letztes.von > 0 && ws.length === 1) erg.kopf = 'Filme von ' + letztes.von + ' bis ' + letztes.bis;
+      else if (genau >= 0 && art !== THEMA) erg.kopf = 'Thema ' + ix.themen[genau].n;
+      else if (art === AEHNLICH) erg.kopf = 'Meintest du …';
+      else if (art === PERSON) {
+        // steht genau eine Person dahinter, dann mit Namen („Mit Jason Statham“)
+        let wer = null;
+        for (let i = 0; i < leute.length; i++) {
+          if (wer == null) wer = leute[i];
+          else if (ix.leuteZahl.get(leute[i]) * 3 > ix.leuteZahl.get(wer)) {
+            wer = null;
+            break;
+          }
+        }
+        erg.kopf = wer != null ? 'Mit ' + wer : 'Schauspieler und Regie';
+      } else if (art === THEMA) {
+        const pk = l[0].punkte, kat = ws.length === 1 && (pk === KATEGORIE || pk === KATEGORIE_ANFANG);
+        erg.kopf = kat ? 'Kategorie ' + l[0].e.kategorieName : th.length ? 'Thema ' + ix.themen[th[0]].n : 'Passend dazu';
+      } else if (art === INHALT) erg.kopf = 'Kommt in der Beschreibung vor';
+    }
+
+    return { normal: normal, Index: Index, suchen: suchen, anfang: anfang };
+  })();
   window.LukasKinoSuche = Suche; // für Tests
+
+  // ------------------------------------------------------------------ Katalog: alle Filme und Serien im Speicher (23.12.2026)
+  // Damit öffnen Kategorien, Filmreihen und die Suche sofort, ohne den Pi zu fragen. katalog.json vom Pi (kino_katalog.py)
+  // liefert dazu die eine Kategorie je Film, Suchthemen, Schauspieler, Filmreihe und die Querformat-Kacheln. Wie Katalog.java.
+
+  const KAT = { stand: null, zeit: 0, laedt: null, pi: null };
+
+  function katalogLaden(maxAlter) {
+    if (KAT.laedt) return KAT.laedt;
+    if (KAT.stand && Date.now() - KAT.zeit < (maxAlter || 0)) return Promise.resolve(KAT.stand);
+    const datei = fetch('../katalog.json?t=' + Date.now()).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
+    KAT.laedt = Promise.all([datei, jf.suchIndex()]).then(function (l) {
+      if (l[0] && l[0].filme) KAT.pi = l[0];
+      return katalogBauen(KAT.pi, l[1]);
+    }).then(function (s) {
+      KAT.stand = s;
+      KAT.zeit = Date.now();
+      KAT.laedt = null;
+      return s;
+    }, function (x) {
+      KAT.laedt = null;
+      throw x;
+    });
+    return KAT.laedt;
+  }
+
+  async function katalogBauen(k, items) {
+    const s = { alle: [], nachId: {}, kategorie: {}, reihe: {}, quer: {}, querKategorien: (k && k.quer) || [], mitKategorien: false };
+    const leute = (k && k.leute) || [], filme = (k && k.filme) || {};
+    s.index = new Suche.Index((k && k.themen) || []);
+    let n = 0;
+    for (let i = 0; i < items.length; i++) {
+      const o = items[i];
+      if (!o) continue;
+      const x = filme[o.Id] || {};
+      s.alle.push(o);
+      s.nachId[o.Id] = o;
+      if (x.k) {
+        s.kategorie[o.Id] = x.k;
+        n++;
+      }
+      if (x.r) s.reihe[o.Id] = x.r;
+      if (x.q) s.quer[o.Id] = x.q;
+      s.index.dazu({ wert: o, titel: o.Name, original: o.OriginalTitle, kategorie: x.k || '', reihe: x.r && reihenInfo[x.r] ? reihenInfo[x.r].name : '',
+        genres: (o.Genres || []).concat(typ(o) === 'Series' ? ['Serie'] : []), leute: (x.p || []).map(function (p) { return leute[p]; }).filter(Boolean),
+        themen: x.t || [], stark: x.s || [], inhalt: o.Overview, jahr: o.ProductionYear || 0, note: note(o) });
+      // in kleinen Portionen, damit der Fernseher dabei nicht hakt
+      if (i % 40 === 39) await new Promise(function (f) { setTimeout(f, 0); });
+    }
+    s.mitKategorien = n > 50;
+    return s;
+  }
+
+  /** Neueste Fassung eines Films (nach dem Anschauen: Stand, gesehen). */
+  function katalogErsetzen(neu) {
+    const s = KAT.stand, alt = s && neu ? s.nachId[neu.Id] : null;
+    if (!alt) return;
+    s.nachId[neu.Id] = neu;
+    const i = s.alle.indexOf(alt);
+    if (i >= 0) s.alle[i] = neu;
+    s.index.ersetzen(alt, neu);
+  }
+
+  /** Filme einer Genre-Kategorie, oder null, wenn der Katalog das (noch) nicht weiß. */
+  function katalogKategorie(name) {
+    const s = KAT.stand;
+    if (!s || !s.mitKategorien) return null;
+    const l = s.alle.filter(function (o) { return s.kategorie[o.Id] === name; });
+    return l.length ? l : null;
+  }
+
+  /** Filme zu diesen IDs, oder null, wenn einer fehlt. */
+  function katalogZu(ids) {
+    const s = KAT.stand;
+    if (!s || !ids || !ids.length) return null;
+    const l = ids.map(function (id) { return s.nachId[id]; });
+    return l.every(Boolean) ? l : null;
+  }
+
+  function istQuerKategorie(name) { return !!(KAT.stand && KAT.stand.querKategorien.indexOf(name) >= 0); }
+
+  /** Fertige Querformat-Kachel (Szenenbild mit Logo) oder null. */
+  function querKachelUrl(e) {
+    const v = KAT.stand && e ? KAT.stand.quer[e.Id] : null;
+    return v ? '../kacheln/' + e.Id + '.jpg?v=' + v : null;
+  }
+
+  /** Bewertung aus TMDB. Eine glatte 10 (oder fast) stammt immer von ein, zwei Leuten und zählt nicht. 0 = keine brauchbare. */
+  function note(e) {
+    const n = Number(e && e.CommunityRating) || 0;
+    return n > 9.2 ? 0 : n;
+  }
+
+  /** Auflösung der Datei, wie man sie kennt. Zählt die Breite, weil Kinoformate oben und unten beschnitten sind
+   *  (1920x800 ist 1080p). null = unbekannt. Wunsch Lukas 23.12.2026: steht bei jedem Film dabei. */
+  function aufloesung(e) {
+    const b = Number(e && e.Width) || 0, h = Number(e && e.Height) || 0;
+    if (b <= 0 || h <= 0) return null;
+    if (b >= 3200 || h >= 1900) return '4K';
+    if (b >= 1800 || h >= 1000) return '1080p';
+    if (b >= 1200 || h >= 700) return '720p';
+    if (h >= 500) return '576p';
+    return b >= 940 ? '540p' : '480p';
+  }
 
   // ------------------------------------------------------------------ Filme nach Titel finden
   // Home Assistant kennt Filme mit Plex-ID und "Titel (Jahr)". Zugeordnet wird über Name und Jahr
@@ -1327,6 +1743,9 @@
   let reihenInfo = {};
   function reiheInfo(e) { return (e && reihenInfo[e.Id]) || null; }
 
+  /** Eine „Filmreihe“, von der nur ein Film da ist, ist keine – der Film steht dann ganz normal in seiner Kategorie. */
+  function mehrereFilme(e) { const ri = reiheInfo(e); return !(ri && ri.filme && ri.filme.length < 2); }
+
   function istGenre(k) { return Object.prototype.hasOwnProperty.call(FARBEN, (k && k.Name) || ''); }
   function istFilmreihe(e) { return typ(e) === 'BoxSet' && !istGenre(e); }
 
@@ -1345,6 +1764,14 @@
   function filmreihenMitglieder() {
     if (reiheVonFilm && Date.now() - reiheVonFilmZeit < 600000) return Promise.resolve(reiheVonFilm);
     const l = filmreihen.slice();
+    // seit 23.12.2026: die Filme jeder Reihe stehen schon in reihen.json – keine Abfrage je Reihe (das waren 64)
+    if (l.length && l.every(function (fr) { const ri = reiheInfo(fr); return ri && ri.filme && ri.filme.length; })) {
+      const m = {};
+      l.forEach(function (fr) { reiheInfo(fr).filme.forEach(function (id) { m[id] = fr; }); });
+      reiheVonFilm = m;
+      reiheVonFilmZeit = Date.now();
+      return Promise.resolve(m);
+    }
     return Promise.all(l.map(function (fr) { return jf.inhalt(fr.Id).then(function (a) { return a; }, function () { return null; }); }))
       .then(function (alle) {
         const m = {};
@@ -1992,7 +2419,6 @@
   let leiste = false, leistePos = 0, leisteMaus = false;
 
   let suchText = '';
-  let suchIndex = null, suchIndexLaedt = false;
   let treffer = [], trefferVersion = 0;
   let tasteZeile = 1, tasteSpalte = 0, trefferFokus = 0, inTreffern = false;
   let sucheZurueck = A.LISTE;
@@ -2012,6 +2438,11 @@
 
   const el = {};
 
+  const SONDER_SYMBOL = [
+    '<svg viewBox="0 0 34 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v7h26v-7"/></svg>',
+    '<svg viewBox="0 0 34 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M11 3h19v18H11L3 12z"/><path d="M16 8.500l8 7M24 8.500l-8 7"/></svg>',
+    '<svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3.500 6.500h19M9.500 6.500V3.500h7v3M5.500 6.500l1.300 16h12.400l1.300-16M10.700 11v7M15.300 11v7"/></svg>'];
+
   function bauen() {
     const b = div();
     b.id = 'buehne';
@@ -2024,7 +2455,7 @@
       + '  <div class="w-rechts"></div></div><div class="w-fenster"><div class="w-gitter"></div><div class="w-leer"></div></div></div>'
       + '<div class="ebene aus" id="suche">'
       + '  <div class="glas feld">' + svg(SYMBOLE[0]) + '<div class="text"></div></div>'
-      + '  <div class="tastatur"></div><div class="kopf"></div><div class="held"></div>'
+      + '  <div class="tastatur"></div><div class="kopf"></div><div class="vorschlaege"></div><div class="held"></div>'
       + '  <div class="fenster"><div class="gitter"></div></div>'
       + '</div>'
       + '<div class="ebene aus" id="mitte"></div>'
@@ -2068,6 +2499,7 @@
     el.tastatur = q('#suche .tastatur');
     el.sKopf = q('#suche .kopf');
     el.sHeld = q('#suche .held');
+    el.sVor = q('#suche .vorschlaege');
     el.gitter = q('#suche .gitter');
     el.mitte = q('#mitte');
     el.foto = q('#foto');
@@ -2128,11 +2560,13 @@
 
     // Bildschirmtastatur
     el.tasten = [];
-    for (let i = 0; i < 2; i++) {
-      const t = div('taste breit', i === 0 ? 'Leerzeichen' : 'Löschen');
-      t.style.left = (LINKS + i * 3 * 112) + 'px';
+    for (let i = 0; i < 3; i++) {
+      const t = div('taste breit');
+      t.innerHTML = SONDER_SYMBOL[i] + '<span></span>';
+      t.querySelector('span').textContent = ['Leerzeichen', 'Löschen', 'Alles löschen'][i];
+      t.style.left = (LINKS + i * 2 * 112) + 'px';
       t.style.top = '222px';
-      t._taste = [0, i * 3];
+      t._taste = [0, i * 2];
       el.tastatur.appendChild(t);
       el.tasten.push(t);
     }
@@ -2286,6 +2720,8 @@
     ansicht = A.LISTE;
     nachladen();
     fokusGeaendert();
+    // Startseite steht: jetzt alles für Kategorien und Suche in den Speicher (stört nicht, läuft in kleinen Portionen)
+    if (b === 'filme') setTimeout(function () { if (!P.offen) katalogLaden(600000).then(null, function () { /* dann beim Öffnen */ }); }, 900);
   }
 
   async function filmeSeite() {
@@ -2305,7 +2741,7 @@
     s.reihen.push(reiheAus('Neu', neu.filter(function (e) { return !istGesehen(e); }), POSTER));
     // Genre-Kategorien und Filmreihen trennen; die Filmreihen stecken hinter der Kachel „Sammlungen“
     const genres = samml.filter(istGenre);
-    filmreihen = samml.filter(function (k) { return !istGenre(k); });
+    filmreihen = samml.filter(function (k) { return !istGenre(k) && mehrereFilme(k); });
     reiheVonFilm = null;
     if (genres.length || filmreihen.length || ges.ids.length) {
       const kat = reiheAus('Kategorien', genres, POSTER);
@@ -2460,6 +2896,7 @@
       const frisch = l[0], weiter = l[1];
       if (frisch) {
         ersetzen(frisch);
+        katalogErsetzen(frisch);
         if (detailEintrag && frisch.Id === detailEintrag.Id) detailEintrag = frisch;
       }
       const start = startseiten[b];
@@ -2521,7 +2958,7 @@
 
   function fokusGeaendert() {
     clearTimeout(bgTimer);
-    bgTimer = setTimeout(hintergrundLaden, LEICHT ? 420 : 220);
+    bgTimer = setTimeout(hintergrundLaden, LEICHT ? 300 : 130);
     zeichnen();
   }
 
@@ -2549,6 +2986,30 @@
     const url = genre ? genreHintergrund(e.Id, hintergrundTag(e)) : hintergrundUrl(e);
     if (!url) hintergrundSetzen(null, '#1D2027');
     else hintergrundSetzen(url, null, genre);
+    if (!wand) nachbarnVorab();
+  }
+
+  const vorabBilder = [];
+  let vorabTimer = 0;
+  function nachbarnVorab() {
+    clearTimeout(vorabTimer);
+    if (LEICHT || ansicht !== A.LISTE || P.offen) return;
+    vorabTimer = setTimeout(function () {
+      const r = aktuelle();
+      if (!r || r.form !== POSTER) return;
+      [1, -1, 2].forEach(function (d) {
+        const n = r.eintraege[r.fokus + d];
+        if (!n || typ(n) !== 'Movie' || !hintergrundTag(n)) return;
+        const u = hintergrundUrl(n);
+        if (!u || vorabBilder.some(function (b) { return b._u === u; })) return;
+        const img = new Image();
+        img._u = u;
+        img.decoding = 'async';
+        img.src = u;
+        vorabBilder.push(img);
+        if (vorabBilder.length > 8) vorabBilder.shift();
+      });
+    }, 260);
   }
 
   // ------------------------------------------------------------------ Genre-Szenen: ein bisschen Leben (16.11.2026)
@@ -2572,7 +3033,9 @@
     'Kindheit':        { hub: [40, 170],  art: 'gluehwurm', n: 12, feld: [1000, 250, 900, 230], dx: [-50, 50],  dy: [-60, -10],   t: [6, 11] },
     'Kriegsfilme':     { hub: [140, 320], art: 'asche',    n: 16, feld: [1500, 0, 440, 470],   dx: [-700, -300], dy: [-70, -30], t: [6, 11] },
     'Historienfilme':  { hub: [110, 260], art: 'gold',     n: 16, feld: [1500, 0, 440, 470],   dx: [-700, -300], dy: [30, 70],   t: [6, 11] },
-    'Western':         { hub: [130, 280], art: 'sand',     n: 14, feld: [940, 290, 300, 190],  dx: [700, 1000], dy: [-10, 10],   t: [2.4, 5] }
+    'Western':         { hub: [130, 280], art: 'sand',     n: 14, feld: [940, 290, 300, 190],  dx: [700, 1000], dy: [-10, 10],   t: [2.4, 5] },
+    // Space (23.12.2026): Sterne funkeln (nie vor dem Planeten), Teilchen strömen aus dem Raumschiff, ab und zu eine Sternschnuppe
+    'Space':           { hub: [50, 205],  art: 'space',    n: 24, feld: [760, 8, 1150, 560],   t: [2.6, 6], funkeln: true }
   };
   FX['Familie & Animation'] = FX['Kindheit'];   // alter Name, bis 16.11.2026
   FX['Familie und Animation'] = FX['Kindheit'];
@@ -2597,6 +3060,11 @@
     let h = '';
     for (let i = 0; i < f.n; i++) {
       const x = f.feld[0] + fxZufall(i, 1) * f.feld[2], y = f.feld[1] + fxZufall(i, 2) * f.feld[3];
+      if (f.art === 'space') {
+        // Planet bei 1475/262 (Radius 178), Ringe 413 x 150, um 0,36 gedreht – siehe werkzeuge/genre_kunst/space.c
+        const dx = x - 1475, dy = y - 262, u = (dx * 0.936 + dy * 0.352) / 430, w = (-dx * 0.352 + dy * 0.936) / 165;
+        if (u * u + w * w < 1 || dx * dx + dy * dy < 195 * 195) continue;
+      }
       const dauer = f.t[0] + fxZufall(i, 3) * (f.t[1] - f.t[0]);
       let st = 'left:' + Math.round(x) + 'px;top:' + Math.round(y) + 'px;animation-duration:' + dauer.toFixed(2)
         + 's;animation-delay:-' + (fxZufall(i, 4) * dauer).toFixed(2) + 's';
@@ -2611,6 +3079,10 @@
     }
     if (f.art === 'sterne') h += '<b class="schnuppe"></b>';
     if (f.art === 'sand') h += '<b class="laeufer"></b>';
+    if (f.art === 'space') {
+      h += '<b class="schnuppe"></b>';
+      for (let i = 0; i < 7; i++) h += '<b class="schub" style="animation-delay:-' + (i * 0.31).toFixed(2) + 's;--q:' + Math.round((fxZufall(i, 5) - 0.5) * 14) + 'px"></b>';
+    }
     el.fx.innerHTML = h;
   }
 
@@ -3265,10 +3737,17 @@
       sp.textContent = (dvd ? 'DVD' : 'Blu-ray') + (tags.indexOf('RIPPING-STATION') >= 0 ? ' · Ripping-Station' : '');
       meta.appendChild(sp);
     }
-    if (e.CommunityRating > 0) {
+    const au = typ(e) === 'Movie' || typ(e) === 'Episode' ? aufloesung(e) : null;
+    if (au) {
+      const sp = document.createElement('span');
+      sp.className = 'hd';
+      sp.textContent = au;
+      meta.appendChild(sp);
+    }
+    if (note(e) > 0) {
       const sp = document.createElement('span');
       sp.className = 'stern';
-      sp.textContent = '★ ' + e.CommunityRating.toFixed(1).replace('.', ',');
+      sp.textContent = '★ ' + note(e).toFixed(1).replace('.', ',');
       meta.appendChild(sp);
     }
     if (e.Genres && e.Genres.length) {
@@ -3518,126 +3997,204 @@
 
   // -------------------------------------------------- Suche
 
-  let gitterVersion = -1;
+  let gitterVersion = -1, vorschlagSig = '';
+  const TREFFER_B = 194, TREFFER_H = 295;
 
   function sucheZeichnen() {
-    // Suchfeld
+    // Suchfeld: der Strich steht direkt am letzten Buchstaben; bei langem Text bleibt das Ende sichtbar
     const t = suchText;
-    el.sText.innerHTML = '';
-    if (!t) {
-      el.sText.className = 'text leer';
-      el.sText.textContent = 'Filme und Serien';
-    } else {
-      el.sText.className = 'text';
-      // rtl-Trick: bei langem Text bleibt das Ende sichtbar; das <bdi> hält die Reihenfolge richtig
-      const bd = document.createElement('bdi');
-      bd.textContent = t;
-      el.sText.appendChild(bd);
-      el.sText.appendChild(document.createElement('b'));
+    if (el.sText._t !== t) {
+      el.sText._t = t;
+      el.sText.className = t ? 'text' : 'text leer';
+      el.sText.textContent = '';
+      const strich = document.createElement('b');
+      if (t) el.sText.appendChild(document.createTextNode(t));
+      el.sText.appendChild(strich);
+      if (!t) el.sText.appendChild(document.createTextNode('Titel, Schauspieler, Thema'));
+      el.sText.scrollLeft = t ? el.sText.scrollWidth : 0;
     }
     // Tastatur
+    const aufTasten = !inTreffern && !inVorschlag;
     el.tasten.forEach(function (k) {
       const z = k._taste[0], s = k._taste[1];
-      let f = !inTreffern && tasteZeile === z;
-      if (f) f = z === 0 ? (s === 0 ? tasteSpalte < 3 : tasteSpalte >= 3) : tasteSpalte === s;
-      k.classList.toggle('fokus', f);
+      k.classList.toggle('fokus', aufTasten && tasteZeile === z && (z === 0 ? Math.floor(tasteSpalte / 2) === s / 2 : tasteSpalte === s));
     });
     el.suche.classList.toggle('in-treffern', inTreffern);
-    // Kopf und Infozeile
-    el.sKopf.textContent = suchIndex == null ? 'Wird geladen …'
-      : !t.trim() ? 'Neu hinzugefügt' : !treffer.length ? 'Nichts gefunden' : 'Treffer';
+    // Überschrift mit Anzahl, darunter die Vorschläge zum Auswählen
+    el.sKopf.textContent = suchKopf || 'Wird geladen …';
+    if (t.trim() && treffer.length > 1) {
+      const n = document.createElement('i');
+      n.textContent = '·  ' + (treffer.length >= 90 ? '90+' : treffer.length);
+      el.sKopf.appendChild(n);
+    }
+    const sig = vorschlaege.join('|');
+    if (sig !== vorschlagSig) {
+      vorschlagSig = sig;
+      el.sVor.innerHTML = '';
+      vorschlaege.forEach(function (v, i) {
+        const p = div('s-pille', v);
+        p._vorschlag = i;
+        el.sVor.appendChild(p);
+      });
+    }
+    for (let i = 0; i < el.sVor.children.length; i++) el.sVor.children[i].classList.toggle('fokus', inVorschlag && i === vorschlagFokus);
     const held = inTreffern && trefferFokus < treffer.length ? treffer[trefferFokus] : null;
     let info = '';
     if (held) {
       info = held.Name || '';
       if (held.ProductionYear > 0) info += '  ·  ' + held.ProductionYear;
       if (typ(held) === 'Series') info += '  ·  Serie';
+      else {
+        const d = dauer(held.RunTimeTicks), au = aufloesung(held);
+        if (d) info += '  ·  ' + d;
+        if (au) info += '  ·  ' + au;
+      }
+    } else if (!treffer.length && KAT.stand && t.trim() && suchKopf === 'Nichts gefunden') {
+      info = 'Den Film gibt es hier (noch) nicht. Such auch nach Schauspielern oder Themen – z. B. Weltraum.';
     }
     el.sHeld.textContent = info;
-    // Treffer
+    el.sHeld.classList.toggle('hilfe', !held && !!info);
+    // Treffer: Karten werden wiederverwendet (beim Weitertippen rutschen sie nur um), gebaut wird nur, was zu sehen ist
+    const zeile = Math.floor(trefferFokus / SUCH_SPALTEN), oben = Math.max(0, zeile - 1);
+    const von = Math.max(0, (oben - 1) * SUCH_SPALTEN), bis = Math.min(treffer.length, (oben + 5) * SUCH_SPALTEN);
     if (gitterVersion !== trefferVersion) {
       gitterVersion = trefferVersion;
-      el.gitter.innerHTML = '';
-      treffer.forEach(function (e, i) {
-        const c = div('treffer');
-        c.style.left = (40 + (i % SUCH_SPALTEN) * 194) + 'px';
-        c.style.top = (60 + Math.floor(i / SUCH_SPALTEN) * 295) + 'px';
-        c._treffer = i;
-        c.appendChild(div('k-name', e.Name || ''));
-        const url = kartenUrl(e, POSTER);
-        if (url) {
-          const img = document.createElement('img');
-          img.alt = '';
-          img.decoding = 'async';
-          img.onerror = function () { if (img.parentNode) img.parentNode.removeChild(img); };
-          img.src = url;
-          c.appendChild(img);
-        }
-        el.gitter.appendChild(c);
-      });
+      sofort(el.gitter);
+      setTimeout(function () { sofortEnde(el.gitter); }, 0);
     }
-    const karten = el.gitter.children;
-    for (let i = 0; i < karten.length; i++) karten[i].classList.toggle('fokus', inTreffern && i === trefferFokus);
-    const zeile = Math.floor(trefferFokus / SUCH_SPALTEN);
-    el.gitter.style.transform = 'translate3d(0,' + (-Math.max(0, zeile - 1) * 295) + 'px,0)';
+    const alt = el.gitter._karten || {}, neu = {};
+    for (let i = von; i < bis; i++) {
+      const e = treffer[i];
+      let c = alt[e.Id];
+      if (!c) c = trefferKarte(e);
+      else delete alt[e.Id];
+      c.style.left = (40 + (i % SUCH_SPALTEN) * TREFFER_B) + 'px';
+      c.style.top = (60 + Math.floor(i / SUCH_SPALTEN) * TREFFER_H) + 'px';
+      c._treffer = i;
+      c.classList.toggle('fokus', inTreffern && i === trefferFokus);
+      if (c.parentNode !== el.gitter) el.gitter.appendChild(c);
+      neu[e.Id] = c;
+    }
+    Object.keys(alt).forEach(function (id) { if (alt[id].parentNode) alt[id].parentNode.removeChild(alt[id]); });
+    el.gitter._karten = neu;
+    el.gitter.style.transform = 'translate3d(0,' + (-oben * TREFFER_H) + 'px,0)';
   }
+
+  function trefferKarte(e) {
+    const c = div('treffer');
+    c.appendChild(div('k-name', e.Name || ''));
+    const url = kartenUrl(e, POSTER);
+    if (url) {
+      const img = document.createElement('img');
+      img.alt = '';
+      img.decoding = 'async';
+      img.onerror = function () { if (img.parentNode) img.parentNode.removeChild(img); };
+      img.src = url;
+      c.appendChild(img);
+    }
+    return c;
+  }
+
+  let suchKopf = '', vorschlaege = [], inVorschlag = false, vorschlagFokus = 0;
 
   function sucheOeffnen() {
     if (ansicht !== A.SUCHE) sucheZurueck = ansicht === A.DETAIL ? A.LISTE : ansicht === A.FOTO ? A.LISTE : ansicht;
     if (sucheZurueck !== A.LISTE) sucheZurueck = A.LISTE;
     ansicht = A.SUCHE;
     inTreffern = false;
+    inVorschlag = false;
     tasteZeile = 1;
     tasteSpalte = 0;
-    if (suchIndex == null && !suchIndexLaedt) {
-      suchIndexLaedt = true;
-      jf.suchIndex().then(function (a) {
-        suchIndex = a;
-        suchenJetzt();
-      }, function () { suchIndexLaedt = false; });
-    }
+    // meist längst fertig (lädt schon nach dem Start)
+    katalogLaden(600000).then(function () { if (ansicht === A.SUCHE) suchenJetzt(); }, function () { /* beim nächsten Öffnen */ });
     suchenJetzt();
   }
 
-  // Doppelte Eingabe verhindern (Meldung Lukas 22.11.2026: jeder Buchstabe kam doppelt, Löschen nahm zwei weg).
-  // Fernbedienungen schicken für einen Druck manchmal zwei Ereignisse (Taste + Klick bzw. OK doppelt);
-  // so schnell hintereinander drückt niemand zweimal.
-  let letzteEingabe = '', letzteEingabeZeit = 0;
-  function doppelt(was) {
-    const jetzt = Date.now();
-    const ja = was === letzteEingabe && jetzt - letzteEingabeZeit < 180;
-    letzteEingabe = was;
-    letzteEingabeZeit = jetzt;
-    return ja;
+  // Eingabe (neu 23.12.2026, Meldung Lukas: „ich drücke Löschen, Löschen, Löschen, dann tut er einen Buchstaben weg“):
+  // Jeder echte Druck zählt, egal wie schnell. Früher galt alles unter 180 ms als doppelt, und jeder verschluckte Druck hat
+  // die Sperre auch noch verlängert. Was wirklich doppelt kam (22.11.2026): Wiederholungen, solange die Taste noch unten ist,
+  // Prellen (unter 45 ms) und OK plus Klick der Magic Remote (das fangen letztesOk/letzterKlick ab). Bleibt OK auf „Löschen“
+  // wirklich gedrückt (ab 0,55 s), löscht es zügig weiter.
+  let letzteEingabe = '', letzteEingabeZeit = 0, okGehalten = false, halteBeginn = 0, halteLetzte = 0;
+
+  function zaehltNicht(was) {
+    if (okGehalten) return true;
+    const jetzt = Date.now(), prellt = was === letzteEingabe && jetzt - letzteEingabeZeit < 45;
+    if (!prellt) {
+      letzteEingabe = was;
+      letzteEingabeZeit = jetzt;
+    }
+    return prellt;
   }
 
   function tippen(s) {
-    if (doppelt('t' + s)) return;
-    if (suchText.length < 40) suchText += s;
-    suchenJetzt();
+    if (zaehltNicht('t' + s)) return;
+    if (suchText.length < 40 && !(s === ' ' && (!suchText || suchText[suchText.length - 1] === ' '))) suchText += s;
+    eingabeGeaendert();
   }
 
   function loeschen() {
-    if (doppelt('l')) return;
+    const jetzt = Date.now();
+    if (okGehalten) {
+      if (jetzt - halteBeginn < 550 || jetzt - halteLetzte < 65) return;
+      halteLetzte = jetzt;
+    } else {
+      if (zaehltNicht('l')) return;
+      halteBeginn = jetzt;
+      halteLetzte = jetzt;
+    }
     if (suchText.length) suchText = suchText.slice(0, -1);
-    suchenJetzt();
+    eingabeGeaendert();
+  }
+
+  function allesLoeschen() {
+    if (zaehltNicht('a')) return;
+    suchText = '';
+    eingabeGeaendert();
+  }
+
+  // Das Suchfeld zeigt den Buchstaben sofort, die Treffer kommen direkt danach – so bleibt das Tippen immer flüssig
+  let suchPlan = 0;
+  function eingabeGeaendert() {
+    trefferFokus = 0;
+    sucheZeichnen();
+    clearTimeout(suchPlan);
+    suchPlan = setTimeout(suchenJetzt, 0);
   }
 
   function suchenJetzt() {
+    clearTimeout(suchPlan);
+    const k = KAT.stand, q = suchText.trim();
     let neu = [];
-    if (suchIndex) {
-      const q = suchText.trim();
-      if (!q) {
-        neu = suchIndex.slice().sort(function (a, b) { return String(b.DateCreated || '').localeCompare(String(a.DateCreated || '')); })
-          .slice(0, 15);
-      } else {
-        neu = Suche.suchen(q, suchIndex, 30);
-      }
+    if (!k) {
+      suchKopf = 'Wird geladen …';
+      vorschlaege = [];
+    } else if (!q) {
+      neu = k.alle.slice().sort(function (a, b) { return String(b.DateCreated || '').localeCompare(String(a.DateCreated || '')); }).slice(0, 15);
+      suchKopf = 'Neu hinzugefügt';
+      vorschlaege = Suche.anfang(k.index, new Date().getMonth() + 1);
+    } else {
+      const erg = Suche.suchen(q, k.index, 90);
+      neu = erg.liste;
+      suchKopf = erg.kopf;
+      vorschlaege = erg.vorschlaege;
     }
     treffer = neu;
     trefferVersion++;
+    vorschlagFokus = Math.min(vorschlagFokus, Math.max(0, vorschlaege.length - 1));
+    if (inVorschlag && !vorschlaege.length) inVorschlag = false;
     trefferFokus = Math.min(trefferFokus, Math.max(0, treffer.length - 1));
     if (!treffer.length) inTreffern = false;
+    fokusGeaendert();
+  }
+
+  /** Vorschlag („Weltraum“, „Tom Hanks“) übernehmen: ganzes Wort steht im Suchfeld, Fokus auf dem ersten Film. */
+  function vorschlagNehmen(v) {
+    suchText = v.toLowerCase();
+    trefferFokus = 0;
+    suchenJetzt();
+    inVorschlag = false;
+    inTreffern = treffer.length > 0;
     fokusGeaendert();
   }
 
@@ -3728,53 +4285,68 @@
     neu.kopf = k;
     neu.raster = true;
     neu.poster = true;
+    neu.quer = !istReihe && istQuerKategorie(k.Name);
+    // Seit 23.12.2026 steht der Inhalt schon im Speicher (Katalog): die Wand ist sofort da, ohne Platzhalter
+    const da = istReihe ? katalogZu(reiheInfo(k) && reiheInfo(k).filme) : katalogKategorie(k.Name);
+    if (da) {
+      filmreihenMitglieder().then(function (m) {
+        wandZusammenstellen(neu, k, istReihe, da, m || {});
+        seiteZeigen(neu);
+      }, function () {
+        wandZusammenstellen(neu, k, istReihe, da, {});
+        seiteZeigen(neu);
+      });
+      return;
+    }
     seiteZeigen(neu);
     Promise.all([jf.inhalt(k.Id), istReihe ? Promise.resolve({}) : filmreihenMitglieder().then(null, function () { return {}; })]).then(function (l) {
-      const roh = l[0], zuReihe = l[1] || {};
-      const filme = roh.filter(function (e) { return istReihe || !istGesehen(e); });
-      let wand = [], reihenN = 0;
-      const ord = istReihe && reiheInfo(k) ? (reiheInfo(k).filme || []) : [];
-      if (istReihe && ord.length) {
-        // Reihenfolge vom Pi: nach Episode (Star Wars I, II, III …), sonst nach Erscheinen (21.11.2026)
-        wand = filme.slice().reverse();
-        wand.sort(function (x, y) {
-          const a = ord.indexOf(x.Id), b = ord.indexOf(y.Id);
-          return (a < 0 ? 9999 : a) - (b < 0 ? 9999 : b);
-        });
-      } else if (istReihe) wand = filme.slice().reverse();   // Jellyfin liefert die neuesten zuerst – eine Filmreihe beginnt beim ersten Teil
-      else {
-        const zahl = {};
-        filme.forEach(function (o) {
-          const fr = zuReihe[o.Id];
-          if (fr) zahl[fr.Id] = (zahl[fr.Id] || 0) + 1;
-        });
-        const drin = {}, rest = [];
-        filme.forEach(function (o, i) {
-          const fr = zuReihe[o.Id];
-          if (fr && zahl[fr.Id] >= 2) {
-            if (!drin[fr.Id]) {
-              drin[fr.Id] = true;
-              wand.push(fr);
-            }
-          } else rest.push({ o: o, i: i });
-        });
-        reihenN = wand.length;
-        wand.sort(function (x, y) { return reihenName(x).toLowerCase() < reihenName(y).toLowerCase() ? -1 : 1; });
-        rest.sort(function (x, y) { return (Number(y.o.CommunityRating) || 0) - (Number(x.o.CommunityRating) || 0) || x.i - y.i; });
-        // Filmreihen ganz unten nach den Filmen, nicht mehr vorne dazwischen (Wunsch Lukas 22.11.2026)
-        wand = rest.map(function (x) { return x.o; }).concat(wand);
-      }
-      posterWandFuellen(neu, wand);
-      const n = wand.length - reihenN;
-      neu.kopfInfo = (n === 1 ? '1 Film' : n + ' Filme')
-        + (reihenN > 0 ? '   ·   ' + (reihenN === 1 ? '1 Filmreihe' : reihenN + ' Filmreihen') : '');
-      if (!wand.length) neu.leer = roh.length ? 'Alles schon gesehen' : 'Keine Filme';
+      wandZusammenstellen(neu, k, istReihe, l[0], l[1] || {});
       if (seite === neu) fokusGeaendert();
     }, function () {
       neu.reihen = [];
       neu.leer = 'Keine Filme';
       if (seite === neu) fokusGeaendert();
     });
+  }
+
+  /** Poster-Wand einer Kategorie oder Filmreihe zusammenstellen. alle = ihre Filme (Reihenfolge egal). */
+  function wandZusammenstellen(neu, k, istReihe, alle, zuReihe) {
+    const filme = alle.filter(function (e) { return istReihe || !istGesehen(e); });
+    let wand = [], reihenN = 0;
+    if (istReihe) {
+      // eine Filmreihe beginnt man beim ersten Teil; Reihenfolge vom Pi: nach Episode (Star Wars I, II, III …), sonst nach Erscheinen
+      const ord = (reiheInfo(k) && reiheInfo(k).filme) || [];
+      const datumVon = function (e) { return String(e.PremiereDate || e.ProductionYear || ''); };
+      wand = filme.slice().sort(function (x, y) {
+        const a = ord.indexOf(x.Id), b = ord.indexOf(y.Id);
+        return (a < 0 ? 9999 : a) - (b < 0 ? 9999 : b) || datumVon(x).localeCompare(datumVon(y));
+      });
+    } else {
+      const zahl = {}, drin = {}, rest = [], m = neu.quer ? {} : zuReihe;   // Querformat: jeder Film einzeln
+      filme.forEach(function (o) {
+        const fr = m[o.Id];
+        if (fr) zahl[fr.Id] = (zahl[fr.Id] || 0) + 1;
+      });
+      filme.forEach(function (o, i) {
+        const fr = m[o.Id];
+        if (fr && zahl[fr.Id] >= 2) {
+          if (!drin[fr.Id]) {
+            drin[fr.Id] = true;
+            wand.push(fr);
+          }
+        } else rest.push({ o: o, i: i });
+      });
+      reihenN = wand.length;
+      wand.sort(function (x, y) { return reihenName(x).toLowerCase() < reihenName(y).toLowerCase() ? -1 : 1; });
+      rest.sort(function (x, y) { return note(y.o) - note(x.o) || x.i - y.i; });
+      // Filmreihen ganz unten nach den Filmen, nicht mehr vorne dazwischen (Wunsch Lukas 22.11.2026)
+      wand = rest.map(function (x) { return x.o; }).concat(wand);
+    }
+    posterWandFuellen(neu, wand);
+    const n = wand.length - reihenN;
+    neu.kopfInfo = (n === 1 ? '1 Film' : n + ' Filme')
+      + (reihenN > 0 ? '   ·   ' + (reihenN === 1 ? '1 Filmreihe' : reihenN + ' Filmreihen') : '');
+    if (!wand.length) neu.leer = alle.length ? 'Alles schon gesehen' : 'Keine Filme';
   }
 
   /** Kachel „Sammlungen“: alle Filmreihen (Star Wars, Eberhofer …) als Poster-Wand. */
@@ -3850,9 +4422,11 @@
 
   // Poster-Wand (geöffnete Kategorie oder Filmreihe, seit 16.11.2026): 9 Poster nebeneinander über die ganze Fläche
   const POSTER_RASTER = { spalten: 9, kw: 172, kh: 258, luecke: 25 };
+  // Querformat wie bei Netflix (Test bei Horror, Wunsch Lukas 23.12.2026): Szenenbild, Titel immer an derselben Stelle
+  const QUER_RASTER = { spalten: 5, kw: 334, kh: 188, luecke: 20 };
 
   function posterWandFuellen(s, eintraege) {
-    const m = POSTER_RASTER;
+    const m = s.quer ? QUER_RASTER : POSTER_RASTER;
     s.raster = true;
     s.poster = true;
     s.spalten = m.spalten;
@@ -3926,7 +4500,7 @@
   function wandKarte(e, s, r, i, j) {
     if (s.poster) {
       // dieselbe Karte wie in den Reihen (Poster, Haken, Name der Filmreihe), nur etwas kleiner
-      const p = karteBauen(e, POSTER);
+      const p = s.quer ? querKarte(e) : karteBauen(e, POSTER);
       p.classList.add('wp');
       p.style.left = (LINKS + j * (s.kw + s.luecke)) + 'px';
       p.style.top = (i * (s.kh + s.luecke)) + 'px';
@@ -3956,6 +4530,37 @@
     return c;
   }
 
+  /** Querformat-Kachel: fertig vom Pi (Szenenbild mit Logo), sonst Hintergrundbild mit Titel darauf. */
+  function querKarte(e) {
+    const c = div('karte wq'), fertig = querKachelUrl(e), h = hintergrundTag(e);
+    const url = fertig || (h ? SERVER + '/Items/' + e.Id + '/Images/Backdrop/0?fillWidth=668&quality=88' + mitTag(h) : null);
+    const mitName = function () { c.appendChild(div('wq-name', e.Name || '')); };
+    if (url) {
+      const img = document.createElement('img');
+      img.alt = '';
+      img.decoding = 'async';
+      img.onerror = function () {
+        if (img.parentNode) img.parentNode.removeChild(img);
+        if (fertig) mitName();
+      };
+      img.src = url;
+      c.appendChild(img);
+    }
+    if (!fertig) mitName();
+    const f = fortschritt(e);
+    if (f > 0.01 && f < 0.97 && !gesehen(e)) {
+      const b = div('k-balken');
+      b.innerHTML = '<i></i>';
+      b.firstChild.style.width = (f * 100) + '%';
+      c.appendChild(b);
+    }
+    if (istGesehen(e)) {
+      c.classList.add('gesehen');
+      c.appendChild(div('k-gruen'));
+    }
+    return c;
+  }
+
   function wandZeichnen() {
     const s = seite, g = el.wGitter;
     const gross = s.akt === 0;
@@ -3971,7 +4576,10 @@
       if (f && typ(f) === 'BoxSet') {
         const fn = f.ChildCount || 0;
         rechts = reihenName(f) + (fn > 0 ? '   ·   ' + (fn === 1 ? '1 Film' : fn + ' Filme') : '');
-      } else if (f) rechts = (f.Name || '') + (f.ProductionYear > 0 ? '   ·   ' + f.ProductionYear : '');
+      } else if (f) {
+        const au = aufloesung(f);
+        rechts = (f.Name || '') + (f.ProductionYear > 0 ? '   ·   ' + f.ProductionYear : '') + (au ? '   ·   ' + au : '');
+      }
     } else if (f && !f.IsFolder) {
       let nr = 0, gesamt = 0;
       s.reihen.forEach(function (r, i) {
@@ -3995,7 +4603,7 @@
     el.wLeer.textContent = s.reihen.length ? '' : (s.leer || '');
     if (!s.reihen.length) {
       if (!s.leer && !g.children.length) {
-        const pm = s.poster ? POSTER_RASTER : FOTO_RASTER;
+        const pm = s.quer ? QUER_RASTER : s.poster ? POSTER_RASTER : FOTO_RASTER;
         for (let i = 0; i < (s.poster ? 3 : 4); i++) {
           for (let j = 0; j < pm.spalten; j++) {
             const c = div('wk platz');
@@ -4017,7 +4625,7 @@
     const scroll = Math.min(max, Math.max(0, s.akt - 1) * schritt);
     if (neu) sofort(g);
     g.style.transform = 'translate3d(0,' + (14 - scroll) + 'px,0)';
-    const von = Math.max(0, s.akt - (s.poster ? 2 : 3)), bis = Math.min(s.reihen.length - 1, s.akt + (s.poster ? 4 : 7));
+    const von = Math.max(0, s.akt - (s.poster && !s.quer ? 2 : 3)), bis = Math.min(s.reihen.length - 1, s.akt + (s.quer ? 6 : s.poster ? 4 : 7));
     Object.keys(s.wKarten).forEach(function (k) {
       const i = parseInt(k, 10);
       if (i < von || i > bis) {
@@ -4975,7 +5583,7 @@
 
   const TASTE = { LINKS: 37, HOCH: 38, RECHTS: 39, RUNTER: 40, OK: 13, ZURUECK: 461 };
   const MEDIEN = { PLAY: 415, PAUSE: 19, STOP: 413, VOR: 417, RUECK: 412, PLAYPAUSE: 179 };
-  let letzteTaste = 0, letzteZeit = 0, wiederholung = 0, letztesOk = 0, letzterKlick = 0;
+  let letzteTaste = 0, letzteZeit = 0, wiederholung = 0, letztesOk = 0, letzterKlick = 0, okUnten = 0;
 
   function beenden() {
     if (window.top !== window) {
@@ -5003,11 +5611,13 @@
     // Tastatur (PC, Handy-App) tippt direkt in die Suche
     if (ansicht === A.SUCHE && !leiste && !P.offen) {
       if (k === 8) {
+        okGehalten = !!ev.repeat;
         loeschen();
         ev.preventDefault();
         return;
       }
       const z = ev.key;
+      okGehalten = false;
       if (z && z.length === 1 && /[a-z0-9äöüß \-.]/i.test(z) && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
         tippen(z.toLowerCase());
         ev.preventDefault();
@@ -5019,6 +5629,8 @@
     if (k === TASTE.OK) {
       if (jetzt - letzterKlick < 450) { ev.preventDefault(); return; }   // Klick kam schon (Magic Remote schickt beides)
       letztesOk = jetzt;
+      okGehalten = !!ev.repeat || (okUnten > 0 && jetzt - okUnten < 400);
+      okUnten = jetzt;
     }
 
     const bekannt = [TASTE.LINKS, TASTE.HOCH, TASTE.RECHTS, TASTE.RUNTER, TASTE.OK, TASTE.ZURUECK,
@@ -5049,6 +5661,12 @@
       case A.FOTO: return fotoTaste(k);
       default: return listeTaste(k);
     }
+  }, true);
+
+  document.addEventListener('keyup', function (ev) {
+    if (ev.keyCode !== TASTE.OK && ev.keyCode !== 8 && ev.keyCode !== 32) return;
+    okUnten = 0;
+    okGehalten = false;
   }, true);
 
   function leisteTaste(k) {
@@ -5153,6 +5771,30 @@
       fokusGeaendert();
       return;
     }
+    if (inVorschlag) {
+      if (k === TASTE.LINKS) {
+        if (vorschlagFokus > 0) vorschlagFokus--;
+        else {
+          inVorschlag = false;
+          tasteSpalte = 5;
+        }
+      } else if (k === TASTE.RECHTS) {
+        if (vorschlagFokus < vorschlaege.length - 1) vorschlagFokus++;
+      } else if (k === TASTE.RUNTER) {
+        if (treffer.length) {
+          inVorschlag = false;
+          inTreffern = true;
+          trefferFokus = Math.min(trefferFokus, Math.min(SUCH_SPALTEN, treffer.length) - 1);
+          fokusGeaendert();
+          return;
+        }
+      } else if (k === TASTE.OK && !okGehalten && vorschlagFokus < vorschlaege.length) {
+        vorschlagNehmen(vorschlaege[vorschlagFokus]);
+        return;
+      }
+      zeichnen();
+      return;
+    }
     if (inTreffern) {
       const sp = trefferFokus % SUCH_SPALTEN;
       if (k === TASTE.LINKS) {
@@ -5164,12 +5806,17 @@
         if (sp < SUCH_SPALTEN - 1 && trefferFokus < treffer.length - 1) trefferFokus++;
       } else if (k === TASTE.HOCH) {
         if (trefferFokus >= SUCH_SPALTEN) trefferFokus -= SUCH_SPALTEN;
+        else if (vorschlaege.length) {
+          inTreffern = false;
+          inVorschlag = true;
+          vorschlagFokus = 0;
+        }
       } else if (k === TASTE.RUNTER) {
         if (trefferFokus + SUCH_SPALTEN < treffer.length) trefferFokus += SUCH_SPALTEN;
         else if (Math.floor(trefferFokus / SUCH_SPALTEN) < Math.floor((treffer.length - 1) / SUCH_SPALTEN)) trefferFokus = treffer.length - 1;
       } else if (k === TASTE.OK || k === MEDIEN.PLAY || k === MEDIEN.PLAYPAUSE) {
         const e = treffer[trefferFokus];
-        if (e) {
+        if (e && !(k === TASTE.OK && okGehalten)) {
           if (k !== TASTE.OK && abspielbar(e)) abspielen(e, true);
           else oeffnen(e, A.SUCHE);
         }
@@ -5181,14 +5828,18 @@
     const zeilen = TASTEN.length + 1;
     if (k === TASTE.LINKS) {
       if (tasteZeile === 0) {
-        if (tasteSpalte >= 3) tasteSpalte = 0;
+        if (tasteSpalte >= 2) tasteSpalte -= 2;
         else leisteAuf();
       } else if (tasteSpalte > 0) tasteSpalte--;
       else leisteAuf();
     } else if (k === TASTE.RECHTS) {
-      if (tasteZeile === 0 && tasteSpalte < 3) tasteSpalte = 3;
+      if (tasteZeile === 0 && tasteSpalte < 4) tasteSpalte += 2;
       else if (tasteZeile > 0 && tasteSpalte < 5) tasteSpalte++;
-      else if (treffer.length) {
+      else if (tasteZeile <= 1 && vorschlaege.length) {
+        // oben rechts hinaus: zu den Vorschlägen, weiter unten direkt zu den Filmen
+        inVorschlag = true;
+        vorschlagFokus = 0;
+      } else if (treffer.length) {
         inTreffern = true;
         const zeile = Math.floor(Math.max(0, tasteZeile - 1) / 3);
         trefferFokus = Math.min(treffer.length - 1, zeile * SUCH_SPALTEN);
@@ -5196,19 +5847,14 @@
         return;
       }
     } else if (k === TASTE.HOCH) {
-      if (tasteZeile > 0) {
-        tasteZeile--;
-        if (tasteZeile === 0) tasteSpalte = tasteSpalte >= 3 ? 3 : 0;
-      }
+      if (tasteZeile > 0) tasteZeile--;
     } else if (k === TASTE.RUNTER) {
-      if (tasteZeile < zeilen - 1) {
-        if (tasteZeile === 0) tasteSpalte = tasteSpalte >= 3 ? 3 : 0;
-        tasteZeile++;
-      }
+      if (tasteZeile < zeilen - 1) tasteZeile++;
     } else if (k === TASTE.OK) {
       if (tasteZeile === 0) {
-        if (tasteSpalte < 3) tippen(' ');
-        else loeschen();
+        if (tasteSpalte < 2) tippen(' ');
+        else if (tasteSpalte < 4) loeschen();
+        else allesLoeschen();
       } else {
         tippen(TASTEN[tasteZeile - 1][tasteSpalte]);
       }
@@ -5311,7 +5957,7 @@
     letzterKlick = Date.now();
     window.focus();
     let t = ev.target;
-    while (t && t !== document.body && !(t._reihe || t._treffer != null || t._taste || t._leiste != null || t._knopf != null)) {
+    while (t && t !== document.body && !(t._reihe || t._treffer != null || t._taste || t._vorschlag != null || t._leiste != null || t._knopf != null)) {
       t = t.parentNode;
     }
     if (T.offen) {
@@ -5349,8 +5995,14 @@
       knopfAusfuehren(detailKnoepfe[detailKnopf]);
       return;
     }
+    if (t._vorschlag != null && ansicht === A.SUCHE) {
+      vorschlagNehmen(vorschlaege[t._vorschlag]);
+      return;
+    }
     if (t._taste && ansicht === A.SUCHE) {
+      okGehalten = false;
       inTreffern = false;
+      inVorschlag = false;
       tasteZeile = t._taste[0];
       tasteSpalte = t._taste[1];
       sucheTaste(TASTE.OK);
@@ -5358,6 +6010,7 @@
     }
     if (t._treffer != null && ansicht === A.SUCHE) {
       inTreffern = true;
+      inVorschlag = false;
       trefferFokus = t._treffer;
       oeffnen(treffer[trefferFokus], A.SUCHE);
       return;
