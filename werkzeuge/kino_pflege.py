@@ -16,14 +16,15 @@
 #                            seit 23.12.2026 auf seine gesprochene Sprache: deutsch gewinnt immer, erst sonst Englisch.
 #                            --pruefen: alle ohne geprüften Ton auf einmal (langsam, damit YouTube nicht bremst).
 #                            Ohne --alle nur Filme, die noch nicht in der Liste stehen oder ohne Trailer älter als 7 Tage.
-#   kategorien [--los]       Sammlungen in Jellyfin nach kategorien.json (Genres plus Ausnahmen je Film) abgleichen.
-#                            Ohne --los nur anzeigen, was sich ändern würde.
+#   kategorien [--los]       Sammlungen in Jellyfin abgleichen: jeder Film nur in seiner einen Kategorie (kino_katalog.py
+#                            einteilung, seit 23.12.2026). Ohne --los nur anzeigen, was sich ändern würde.
 #   qualitaet [--los]        Jellyfin-Tags „DVD“, „Blu-ray“ (ab 1080p, ohne Kino-Mitschnitte) und „Ripping-Station“ für die Kacheln
 #   filmreihen [--los]       TMDB-Filmreihen (ab 2 Filmen) und „Marvel Cinematic Universe“ als Sammlungen anlegen/ergänzen
 #   reihen [--los]           Filmreihen: Namen aufräumen, Reihenfolge (Episoden), Poster des ersten Films -> /share/kino/reihen.json
-#   luecken [--los]          fehlende Beschreibungen, Hintergründe und Poster (statt Standbild) von TMDB/Fanart nachziehen
+#   luecken [--los]          fehlende Beschreibungen, Hintergründe und Poster (statt Standbild) von TMDB/Fanart nachziehen,
+#                            Hintergründe unter 1900 Pixel gegen größere tauschen
 #   taeglich                 alles für den täglichen Lauf (Trailer, Kategorien, Qualität, Filmreihen, Lücken, Logos,
-#                            nur neue Vorschaubilder)
+#                            Querformat-Kacheln, Katalog für die Suche, nur neue Vorschaubilder)
 #   auto                     trailer (höchstens 30 Filme je Lauf) und kategorien --los (für den Sensor, kurze Ausgabe)
 import gzip, json, os, re, sys, time, unicodedata, urllib.request, urllib.parse, urllib.error
 
@@ -33,6 +34,15 @@ WERK = os.path.join(C, "kino_werkzeuge")
 TRAILER_ZIEL = "/share/kino/trailer.json"
 TRAILER_EIGEN = os.path.join(WERK, "trailer_eigen.json")      # {Jellyfin-ID oder tmdb:N: {"yt": "...", "t": "..."}} oder {"keiner": true}
 KATEGORIEN = os.path.join(WERK, "kategorien.json")
+# Die 16 Genre-Kategorien. Alles andere, was in Jellyfin eine Sammlung ist, gilt als Filmreihe.
+GENRES = {"Abenteuer", "Action", "Drama", "Fantasy", "Historienfilme", "Horror", "Kindheit", "Komödien", "Kriegsfilme", "Krimi",
+          "Liebesfilme", "Mystery", "Science-Fiction", "Space", "Thriller", "Western"}
+
+
+def genre_namen():
+    return GENRES | set((lesen(KATEGORIEN).get("zuordnung") or {}).values())
+
+
 
 
 def lesen(pfad, leer=None):
@@ -627,7 +637,7 @@ def befehl_filmreihen(los=False, still=False):
     Filme da sind (Star Wars, Mission: Impossible, Deadpool …), dazu „Marvel Cinematic Universe“ (Studio „Marvel
     Studios“, ab 2008). Name und Bilder holt Jellyfin selbst von TMDB (Fernsuche, kein eigener TMDB-Schlüssel).
     Legt nur an und fügt nur hinzu, nimmt nie etwas heraus. Die Genre-Kategorien bleiben unberührt."""
-    genres = set((lesen(KATEGORIEN).get("zuordnung") or {}).values())
+    genres = genre_namen()
     key = schluessel()
     user = [u for u in anfrage("/Users", key) if u["Policy"]["IsAdministrator"]][0]["Id"]
     filme = anfrage("/Items?" + q(userId=user, includeItemTypes="Movie", recursive="true",
@@ -793,7 +803,7 @@ def befehl_reihen(los=False, still=False):
     Filme und ein schlichtes Szenenbild nach /share/kino/reihen.json – daraus bauen TCL und LG die Sammlungs-Kacheln.
     Das Szenenbild (ohne Schrift, vom ersten Film bzw. laut REIHEN_BILD_FILM) wird einmal als Hintergrund an der
     Sammlung in Jellyfin abgelegt (wie „Bild wählen“ in Jellyfin) und in REIHEN_SZENEN gemerkt. Ohne --los nur anzeigen."""
-    genres = set((lesen(KATEGORIEN).get("zuordnung") or {}).values())
+    genres = genre_namen()
     key = schluessel()
     user = [u for u in anfrage("/Users", key) if u["Policy"]["IsAdministrator"]][0]["Id"]
     da = anfrage("/Items?" + q(userId=user, includeItemTypes="BoxSet", recursive="true", fields="BackdropImageTags"),
@@ -927,12 +937,49 @@ def befehl_luecken(los=False, still=False):
                                                  kand[0].get("Width"), kand[0].get("Height"), kand[0].get("ProviderName")))
             if los:
                 anfrage("/Items/{}/RemoteImages/Download?".format(e["Id"]) + q(type=typ, imageUrl=kand[0]["Url"]), key, "POST")
+    n_scharf = _hintergruende_schaerfen(filme, key, los, still)
     if not still:
-        print("Lücken: {} Beschreibungen, {} Hintergründe, {} Poster {}".format(n_text, n_hg, n_poster,
-                                                                                "ergänzt" if los else "ergänzbar"))
+        print("Lücken: {} Beschreibungen, {} Hintergründe, {} Poster, {} unscharfe Hintergründe {}".format(
+            n_text, n_hg, n_poster, n_scharf, "ergänzt" if los else "ergänzbar"))
         for x in rest:
             print("  offen:", x)
-    return n_text + n_hg + n_poster
+    return n_text + n_hg + n_poster + n_scharf
+
+
+def _hintergruende_schaerfen(filme, key, los, still, hoechstens=40):
+    """Hintergründe unter 1900 Pixel Breite wirken am großen Fernseher unscharf (Meldung Lukas 23.12.2026, z. B. Attraction
+    mit 1280x720). Gibt es ein größeres Szenenbild ohne Schrift, kommt es nach vorn; das alte bleibt als zweites Bild stehen.
+    Gemerkt wird in hintergrund_geprueft.json, damit nicht jeden Tag alles neu gefragt wird (nach 60 Tagen nochmal)."""
+    merk_p = os.path.join(WERK, "hintergrund_geprueft.json")
+    merk, n, jetzt = lesen(merk_p), 0, int(time.time())
+    for e in filme:
+        tag = (e.get("BackdropImageTags") or [""])[0]
+        m = merk.get(e["Id"]) or {}
+        if not tag or (m.get("tag") == tag and (m.get("w", 0) >= 1900 or jetzt - m.get("z", 0) < 60 * 86400)):
+            continue
+        da = [b for b in (anfrage("/Items/{}/Images".format(e["Id"]), key) or []) if b.get("ImageType") == "Backdrop"]
+        w = (da[0].get("Width") or 0) if da else 0
+        if da and w < 1900:
+            if n >= hoechstens:
+                continue
+            fern = anfrage("/Items/{}/RemoteImages?".format(e["Id"]) + q(type="Backdrop", includeAllLanguages="true"), key) or {}
+            kand = [b for b in (fern.get("Images") or []) if b.get("Url") and (b.get("Width") or 0) >= 1900 and not b.get("Language")]
+            kand.sort(key=lambda b: (-(b.get("CommunityRating") or 0) * min(1, (b.get("VoteCount") or 0) / 4.0), -(b.get("Width") or 0)))
+            if kand:
+                n += 1
+                if not still:
+                    print("  schärfer: {} {} -> {}".format(e.get("Name"), w, kand[0].get("Width")))
+                if los:
+                    anfrage("/Items/{}/RemoteImages/Download?".format(e["Id"]) + q(type="Backdrop", imageUrl=kand[0]["Url"]), key, "POST")
+                    jetzt_da = [b for b in (anfrage("/Items/{}/Images".format(e["Id"]), key) or []) if b.get("ImageType") == "Backdrop"]
+                    if len(jetzt_da) > len(da):
+                        anfrage("/Items/{}/Images/Backdrop/{}/Index?newIndex=0".format(e["Id"], len(jetzt_da) - 1), key, "POST")
+                    continue          # der neue Stand wird beim nächsten Lauf gemerkt
+        if los:
+            merk[e["Id"]] = {"tag": tag, "w": w, "z": jetzt}
+    if los:
+        schreiben(merk_p, merk)
+    return n
 
 
 
@@ -1114,17 +1161,21 @@ if __name__ == "__main__":
         stand_pfad = os.path.join(WERK, "kino_pflege_stand.txt")
         teile = []
         try:
-            teile.append("{} ohne Trailer".format(befehl_trailer(still=True, max_neu=30)))
-            d, w = befehl_kategorien(los=True, still=True)
-            teile.append("Kategorien +{} -{}".format(d, w))
-            # die drei neuen Schritte (21.11.2026) dürfen den restlichen Lauf nie aufhalten
-            for titel, schritt in (("Qualität", befehl_qualitaet), ("Reihen", befehl_filmreihen), ("Kacheln", befehl_reihen),
-                                   ("Lücken", befehl_luecken)):
+            import kino_katalog as kk      # seit 23.12.2026: eine Kategorie je Film, Suchthemen, Querformat-Kacheln
+
+            def einteilen(los=True, still=True):
+                d, w = kk.befehl_einteilung(los=los, still=still)
+                return "+{} -{}".format(d, w)
+            # kein Schritt darf den restlichen Lauf aufhalten
+            for titel, schritt in (("Zuordnung", kk.befehl_zuordnung), ("Trailer", lambda los, still: befehl_trailer(still=True, max_neu=30)),
+                                   ("Kategorien", einteilen), ("Qualität", befehl_qualitaet), ("Reihen", befehl_filmreihen),
+                                   ("Sammlungen", befehl_reihen), ("Lücken", befehl_luecken), ("Logos", lambda los, still: befehl_logos(los=True) or 0),
+                                   ("Kacheln", lambda los, still: kk.befehl_kacheln(still=True)), ("Katalog", lambda los, still: kk.befehl_katalog(still=True))):
                 try:
-                    teile.append("{} {}".format(titel, schritt(los=True, still=True)))
+                    erg = schritt(los=True, still=True)
+                    teile.append("{} {}".format(titel, erg if titel != "Trailer" else str(erg) + " ohne"))
                 except Exception as fx:
                     teile.append("{} fehler {}".format(titel, str(fx)[:40]))
-            befehl_logos(los=True)
             if os.path.exists(os.path.join(WERK, "vorwaermen_pause")):
                 # pausiert (Lukas 03.11.2026): Vorwärmen füllt über Jellyfin die Platte, erst nach dem Umzug der Filme
                 # auf die 14-TB-Platte fortsetzen – dann die Datei vorwaermen_pause löschen
@@ -1140,7 +1191,13 @@ if __name__ == "__main__":
     elif a[0] == "logos":
         befehl_logos(los="--los" in a)
     elif a[0] == "kategorien":
-        befehl_kategorien(los="--los" in a)
+        # seit 23.12.2026: jeder Film nur noch in einer Kategorie (kino_katalog.py); die alte Einteilung nach Genres gibt es
+        # mit „kategorien --alt“ nur noch zum Nachsehen
+        if "--alt" in a:
+            befehl_kategorien(los=False)
+        else:
+            import kino_katalog as kk
+            kk.befehl_einteilung(los="--los" in a)
     elif a[0] == "qualitaet":
         befehl_qualitaet(los="--los" in a)
     elif a[0] == "filmreihen":
@@ -1152,8 +1209,9 @@ if __name__ == "__main__":
     elif a[0] == "auto":
         # für den Sensor: kurze Zeile, Fehler als „fehler: …“
         try:
+            import kino_katalog as kk
             o = befehl_trailer(still=True, max_neu=30)
-            d, w = befehl_kategorien(los=True, still=True)
+            d, w = kk.befehl_einteilung(los=True, still=True)
             print("ok {} ohne Trailer, Kategorien +{} -{}".format(o, d, w))
         except SystemExit as ex:
             print("fehler: " + str(ex)[:100])

@@ -305,7 +305,7 @@ def _holen(pfad, key):
         return r.read()
 
 
-def kachel_bauen(bild, logo, titel, fokus=(0.5, 0.38), zoom=1.0, hell=1.0):
+def kachel_bauen(bild, logo, titel, fokus=(0.5, 0.38), zoom=1.0, hell=1.0, weiss=False):
     """Szenenbild auf 640x360 zuschneiden, unten weich abdunkeln, Logo unten mittig immer in dieselbe Fläche setzen."""
     from PIL import Image, ImageDraw, ImageFilter, ImageEnhance
     im = bild.convert("RGB")
@@ -336,14 +336,15 @@ def kachel_bauen(bild, logo, titel, fokus=(0.5, 0.38), zoom=1.0, hell=1.0):
         ziel = 26500.0
         f = min(LB / lo.width, LH / lo.height, (ziel / (lo.width * lo.height)) ** 0.5)
         lo = lo.resize((max(1, round(lo.width * f)), max(1, round(lo.height * f))), Image.LANCZOS)
-        g = lo.convert("RGB").convert("L")
+        g = lo.convert("RGB").convert("L").tobytes()
         a = lo.getchannel("A")
-        n = sum(1 for q in a.getdata() if q > 100) or 1
-        hell_l = sum(p for p, q in zip(g.getdata(), a.getdata()) if q > 100) / n
-        if hell_l < 88:                                  # dunkles Logo auf dunklem Grund: weiß färben
-            weiss = Image.new("RGBA", lo.size, (255, 255, 255, 0))
-            weiss.putalpha(a)
-            lo = weiss
+        ab = a.tobytes()
+        n = sum(1 for q in ab if q > 100) or 1
+        hell_l = sum(p for p, q in zip(g, ab) if q > 100) / n
+        if hell_l < 88 or weiss:                         # dunkles Logo auf dunklem Grund (oder so gewünscht): weiß färben
+            hell_lo = Image.new("RGBA", lo.size, (255, 255, 255, 0))
+            hell_lo.putalpha(a)
+            lo = hell_lo
         ebene.alpha_composite(lo, (MX - lo.width // 2, MY - lo.height // 2))
     else:
         zeilen, groesse = None, 46
@@ -425,7 +426,7 @@ def befehl_kacheln(alle=False, nur=None, still=False):
             if lo and not c.get("ohne_logo"):
                 logo = Image.open(io.BytesIO(_holen("/Items/{}/Images/Logo?maxWidth=900&quality=96&tag={}".format(i, lo), key)))
             im = kachel_bauen(Image.open(io.BytesIO(roh)), logo, c.get("titel") or e.get("Name") or "", tuple(c.get("fokus") or (0.5, 0.38)),
-                              float(c.get("zoom") or 1.0), float(c.get("hell") or 1.0))
+                              float(c.get("zoom") or 1.0), float(c.get("hell") or 1.0), bool(c.get("weiss")))
             im.save(ziel + ".tmp", "JPEG", quality=88, optimize=True, progressive=False)
             os.replace(ziel + ".tmp", ziel)
             merk[i] = sig
