@@ -233,14 +233,19 @@ def norm(t):
 
 
 def themen_finden(e, kategorie, themen):
-    """Nummern der Themen, die zu einem Film passen (TMDB-Stichwörter, Kategorie; Inhalt nur, wenn es kaum Stichwörter gibt)."""
+    """Nummern der Themen, die zu einem Film passen (TMDB-Stichwörter, Kategorie; Inhalt nur, wenn es kaum Stichwörter gibt)
+    und davon die, um die es wirklich geht (Kategorie passt oder steht in Titel/Beschreibung) – die kommen in der Suche zuerst."""
     tags = [t.lower() for t in (e.get("Tags") or []) if t.lower() not in EIGENE_TAGS]
-    text = ((e.get("Name") or "") + " " + (e.get("Overview") or "")) if len(tags) < 5 else ""
-    out = []
+    text = (e.get("Name") or "") + " " + (e.get("Overview") or "")
+    alle, stark = [], []
     for i, th in enumerate(themen):
-        if kategorie in (th.get("kat") or []) or any(th["_t"].search(t) for t in tags) or (text and th["_i"] and th["_i"].search(text)):
-            out.append(i)
-    return out
+        kat = kategorie in (th.get("kat") or [])
+        inh = bool(th["_i"] and th["_i"].search(text))
+        if kat or any(th["_t"].search(t) for t in tags) or (inh and len(tags) < 5):
+            alle.append(i)
+            if kat or inh:
+                stark.append(i)
+    return alle, stark
 
 
 def befehl_katalog(still=False):
@@ -263,9 +268,11 @@ def befehl_katalog(still=False):
         return leute_nr[name]
     for e in filme:
         d = {"k": kat.get(e["Id"], "")}
-        th = themen_finden(e, d["k"], themen)
+        th, stark = themen_finden(e, d["k"], themen)
         if th:
             d["t"] = th
+        if stark:
+            d["s"] = stark
         p = e.get("People") or []
         l = [x["Name"] for x in p if x.get("Type") == "Actor" and x.get("Name")][:8] + [x["Name"] for x in p if x.get("Type") == "Director" and x.get("Name")][:2]
         if l:

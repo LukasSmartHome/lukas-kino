@@ -1,5 +1,5 @@
 {
- "hinweis": "Suchthemen für Lukas Kino (kino_katalog.py katalog). worte = deutsche Suchwörter (ä=ae), muster = TMDB-Stichwörter (englisch, regulärer Ausdruck), kat = ganze Kategorien, inhalt = Muster in der Beschreibung (nur wenn ein Film kaum Stichwörter hat)",
+ "hinweis": "Suchthemen für Lukas Kino (kino_katalog.py katalog). worte = deutsche Suchwörter (ä=ae), muster = TMDB-Stichwörter (englisch, regulärer Ausdruck), kat = ganze Kategorien, inhalt = Muster in der Beschreibung (zählt als Thema nur, wenn ein Film kaum Stichwörter hat; sonst rückt der Film damit nach vorne)",
  "themen": [
   {
    "name": "Weltraum",
@@ -329,10 +329,38 @@
   },
   {
    "name": "Katastrophen",
-   "worte": "katastrophe katastrophenfilm katastrophenfilme erdbeben tsunami vulkan sturm tornado hurrikan meteorit asteroid flut",
-   "muster": "\\b(disaster\\w*|earthquake|tsunami|volcano\\w*|natural disaster|hurricane|meteor\\w*|asteroid|flood|storm|avalanche)\\b",
+   "worte": "katastrophe katastrophen katastrophenfilm katastrophenfilme naturkatastrophe",
+   "muster": "\\b(disaster\\w*|earthquake|tsunami|volcano\\w*|natural disaster|hurricane|tornado|typhoon|meteor\\w*|asteroid|flood|avalanche|oil rig|plane crash|shipwreck)\\b",
    "kat": [],
    "inhalt": "\\b(katastroph\\w*|erdbeben|tsunami|vulkan\\w*|asteroid\\w*|meteorit\\w*|hurrikan)\\b"
+  },
+  {
+   "name": "Vulkane",
+   "worte": "vulkan vulkane vulkanausbruch lava",
+   "muster": "\\bvolcano\\w*\\b",
+   "kat": [],
+   "inhalt": "\\bvulkan\\w*\\b"
+  },
+  {
+   "name": "Erdbeben & Tsunami",
+   "worte": "erdbeben tsunami flut flutwelle hochwasser",
+   "muster": "\\b(earthquake|tsunami|flood)\\b",
+   "kat": [],
+   "inhalt": "\\b(erdbeben|tsunami|flutwelle\\w*)\\b"
+  },
+  {
+   "name": "Stürme",
+   "worte": "tornado sturm stuerme hurrikan orkan wirbelsturm unwetter",
+   "muster": "\\b(tornado|hurricane|storm|typhoon|snowstorm|sandstorm|cyclone)\\b",
+   "kat": [],
+   "inhalt": "\\b(tornado|hurrikan|orkan|wirbelsturm|unwetter)\\b"
+  },
+  {
+   "name": "Asteroiden",
+   "worte": "asteroid asteroiden meteorit meteoriten komet meteor",
+   "muster": "\\b(asteroid|meteor\\w*|comet)\\b",
+   "kat": [],
+   "inhalt": "\\b(asteroid\\w*|meteorit\\w*|komet\\w*)\\b"
   },
   {
    "name": "Endzeit",
@@ -626,6 +654,62 @@
    "muster": "\\b(germany|berlin\\w*|hamburg\\w*|munich\\w*|bavaria\\w*|german\\w*)\\b",
    "kat": [],
    "inhalt": "\\b(berlin\\w*|münchen\\w*|hamburg\\w*|bayern|bayerisch\\w*|niederkaltenkirchen|ddr)\\b"
+  },
+  {
+   "name": "Italien",
+   "worte": "italien italienisch rom venedig sizilien toskana",
+   "muster": "\\b(italy|\\w+, italy|sicily|tuscany|rome)\\b",
+   "kat": [],
+   "inhalt": "\\b(italien\\w*|venedig|sizilien|toskana|rom)\\b"
+  },
+  {
+   "name": "Spanien",
+   "worte": "spanien spanisch madrid barcelona",
+   "muster": "\\b(spain|\\w+, spain)\\b",
+   "kat": [],
+   "inhalt": "\\b(spanien\\w*|barcelona|madrid)\\b"
+  },
+  {
+   "name": "Russland",
+   "worte": "russland russisch moskau sowjetunion",
+   "muster": "\\b(russia\\w*|\\w+, russia|soviet union\\w*)\\b",
+   "kat": [],
+   "inhalt": "\\b(russland\\w*|moskau\\w*|sibirien\\w*)\\b"
+  },
+  {
+   "name": "Japan & China",
+   "worte": "japan china japanisch chinesisch tokio hongkong peking shanghai asien",
+   "muster": "\\b(japan\\w*|tokyo\\w*|china|hong kong|chinese\\w*|shanghai\\w*|beijing\\w*)\\b",
+   "kat": [],
+   "inhalt": "\\b(japan\\w*|china\\w*|chines\\w*|tokio|hongkong)\\b"
+  },
+  {
+   "name": "Afrika",
+   "worte": "afrika afrikanisch kenia somalia savanne",
+   "muster": "\\b(africa\\w*|south africa|\\w+, south africa|kenya|somalia|savannah|morocco|egypt)\\b",
+   "kat": [],
+   "inhalt": "\\b(afrika\\w*|somalia|kenia)\\b"
+  },
+  {
+   "name": "Mexiko",
+   "worte": "mexiko mexikanisch",
+   "muster": "\\b(mexico\\w*|mexican\\w*)\\b",
+   "kat": [],
+   "inhalt": "\\bmexik\\w*\\b"
+  },
+  {
+   "name": "Australien",
+   "worte": "australien australisch outback",
+   "muster": "\\b(australia\\w*|outback)\\b",
+   "kat": [],
+   "inhalt": "\\baustralien\\w*\\b"
+  },
+  {
+   "name": "Skandinavien",
+   "worte": "norwegen schweden daenemark finnland island skandinavien",
+   "muster": "\\b(norway|\\w+, norway|sweden|\\w+, sweden|denmark|\\w+, denmark|finland|iceland|scandinavia)\\b",
+   "kat": [],
+   "inhalt": "\\b(norwegen\\w*|schweden\\w*|dänemark\\w*|finnland\\w*|island)\\b"
   },
   {
    "name": "DDR",
