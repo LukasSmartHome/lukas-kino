@@ -195,10 +195,11 @@ def yt_seite(url, timeout=25):
         raise
 
 
-def yt_ton(yt, merker):
-    """Welche Sprache wird in dem Video gesprochen? Laut den automatischen Untertiteln von YouTube („de“, „en“ …).
-    "" = unklar (nur Musik, keine Untertitel), None = Video weg oder Seite nicht lesbar. Seit 23.12.2026: der Titel allein
-    lügt oft („TORNADO Trailer (2025)“ stand als deutsch in der Liste und war englisch)."""
+def yt_info(yt, merker):
+    """Seite eines Videos lesen: {"ton": gesprochene Sprache, "text": Titel, Kanal, Beschreibung, Stichworte}.
+    ton laut den automatischen Untertiteln von YouTube („de“, „en“ …), "" = unklar (nur Musik, keine Untertitel).
+    None = Video weg oder Seite nicht lesbar. Seit 23.12.2026: der Titel allein lügt oft („TORNADO Trailer (2025)“ stand
+    als deutsch in der Liste und war englisch)."""
     if yt in merker:
         return merker[yt]
     try:
@@ -224,8 +225,29 @@ def yt_ton(yt, merker):
             ton = auto[0]
         elif hand and not any(x.startswith("de") for x in hand):
             ton = hand[0]
-    merker[yt] = ton.split("-")[0]
+    text = []
+    v = h.find('"videoDetails":{')
+    teil = h[v:v + 30000] if v >= 0 else ""
+    for feld in ("title", "author", "shortDescription"):
+        m = re.search('"' + feld + r'":"((?:[^"\\]|\\.)*)"', teil)
+        if m:
+            try:
+                text.append(json.loads('"' + m.group(1) + '"'))
+            except ValueError:
+                pass
+    m = re.search(r'"keywords":(\[.*?\])', teil)
+    if m:
+        try:
+            text.extend(json.loads(m.group(1)))
+        except ValueError:
+            pass
+    merker[yt] = {"ton": ton.split("-")[0], "text": normal(" | ".join(text))}
     return merker[yt]
+
+
+def yt_ton(yt, merker):
+    i = yt_info(yt, merker)
+    return i["ton"] if i else None
 
 
 def kinocheck(tmdb, sprache):
@@ -257,7 +279,59 @@ def normal(t):
     return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]", " ", t)).strip()
 
 
-NICHT_TRAILER = re.compile(r"reaction|review|kritik|explained|breakdown|fan ?made|concept|ending|ende erkl|recap|interview|behind|making of|clip|featurette|scene|szene", re.I)
+NICHT_TRAILER = re.compile(r"reaction|review|kritik|explained|breakdown|fan ?made|fan ?film|fan ?trailer|home ?made|selbst ?gemacht|parod|re ?cut|"
+                           r"concept|\bending\b|ende erkl|recap|interview|behind|making of|\bclips?\b|featurette|scene|szene|fahrschul|"
+                           r"gameplay|\bspiel ?trailer|\bgame ?trailer|hoerbuch|hoerspiel|staffel|season \d|episode", re.I)
+FUELLWORT = set("the a an der die das den dem des ein eine einer of and und in on to zu im am von vom mit for fuer la le les il lo el de du".split())
+ALLERWELT = set("seiner seinem seinen seines einem einer einen eines werden wurden koennen koennte muessen musste sollen wollen gegen zwischen "
+                "waehrend nachdem jedoch wieder gemeinsam anderen andere dieser dieses diesem diesen welche welcher beginnt findet kommen "
+                "machen trailer deutsch german offiziell schnell schliesslich allerdings zusammen niemand jemand gerade".split())
+
+
+def _filmnamen(e):
+    return [x for x in [e.get("Name"), e.get("OriginalTitle")] if x]
+
+
+def name_punkte(titel, e):
+    """Wie sicher gehört ein Video mit diesem Titel zum Film? 0 = gar nicht (Filmname steht nicht drin, falsches Jahr oder kein
+    Trailer), ab 3 reicht der Titel allein. Je mehr eindeutige Wörter der Name hat, desto sicherer; „Justin“ (vorderer
+    Teil von „Justin – völlig verrittert!“) passt auch auf „RUNNER RUNNER | 2013 Justin Timberlake“ und braucht einen Beleg."""
+    nt = normal(titel)
+    pad = " " + nt + " "
+    jahr = int(e.get("ProductionYear") or 0)
+    eigene = set(re.findall(r"\b(?:19|20)\d\d\b", " ".join(_filmnamen(e))))          # „2001 Maniacs“, „Blade Runner 2049“
+    jahre = [int(x) for x in re.findall(r"\b(?:19|20)\d\d\b", titel or "") if x not in eigene]
+    if jahre and jahr and all(abs(x - jahr) > 1 for x in jahre):
+        return 0
+    punkte = 0
+    for n in _filmnamen(e):
+        for i, teil in enumerate([n] + re.split(r"\s+[-–:]\s+|:\s*", n)[:1]):
+            nn = normal(teil)
+            if len(nn) < 3 or (" " + nn + " ") not in pad or NICHT_TRAILER.search(pad.replace(" " + nn + " ", " ")):
+                continue
+            w = len([x for x in nn.split() if x not in FUELLWORT]) or 0.5
+            punkte = max(punkte, min(3, w) if i == 0 or nn == normal(n) else min(2, w) - 0.5)
+    if punkte and jahre and jahr:
+        punkte += 1 if jahr in jahre else 0.5
+    return punkte
+
+
+_menschen = {}
+
+
+def gehoert_dazu(text, e, key):
+    """Beleg aus der Beschreibung des Videos: jemand aus dem Film (Darsteller, Regie) oder ein gutes Stück der Handlung."""
+    if e["Id"] not in _menschen:
+        d = anfrage("/Items?" + q(ids=e["Id"], fields="People"), key) or {}
+        p = ((d.get("Items") or [{}])[0].get("People")) or []
+        l = [x.get("Name") for x in p if x.get("Type") == "Actor"][:12] + [x.get("Name") for x in p if x.get("Type") == "Director"]
+        _menschen[e["Id"]] = [n for n in (normal(x) for x in l if x) if " " in n or len(n) >= 4]
+    t = " " + text + " "
+    if any(" " + n + " " in t for n in _menschen[e["Id"]]):
+        return True
+    worte = set(x for x in normal(e.get("Overview")).split() if len(x) >= 6 and x not in ALLERWELT)
+    da = sum(1 for x in worte if " " + x + " " in t)
+    return da >= 6 and da >= len(worte) * 0.3
 
 
 def yt_suche(suche):
@@ -283,7 +357,7 @@ def yt_suche(suche):
 
 
 def youtube_kandidaten(e, nur_deutsch=False):
-    namen = [x for x in [e.get("Name"), e.get("OriginalTitle")] if x]
+    namen = _filmnamen(e)
     jahr = e.get("ProductionYear") or ""
     l, gesehen = [], set()
     fragen = [("{} {} Trailer Deutsch".format(namen[0], jahr), "de")]
@@ -295,30 +369,14 @@ def youtube_kandidaten(e, nur_deutsch=False):
         for v in yt_suche(suche)[:10]:
             t = v["t"]
             nt = normal(t)
-            if v["yt"] in gesehen or v["sek"] > 300 or v["sek"] < 30 or NICHT_TRAILER.search(t):
+            if v["yt"] in gesehen or v["sek"] > 300 or v["sek"] < 30 or ("trailer" not in nt and "teaser" not in nt):
                 continue
-            if "trailer" not in nt and "teaser" not in nt:
-                continue
-            # der ganze Filmname muss als zusammenhängende Wörter im Videotitel stehen (Titel, Originaltitel oder der Teil
-            # vor „ - “/„:“), und eine Jahreszahl im Videotitel muss passen – sonst landet z. B. „In the Line of Fire“
-            # bei „A Line of Fire“ oder „Der Passfälscher (2022)“ bei „Der Fälscher (2025)“
-            pad = " " + nt + " "
-            jahre = [int(x) for x in re.findall(r"\b(19[0-9]{2}|20[0-9]{2})\b", t)]
-            passt = bool(jahre and jahr) and any(abs(x - int(jahr)) <= 1 for x in jahre)
-            treffer = False
-            for n in namen:
-                for i, teil in enumerate([n] + re.split(r"\s+[-–:]\s+|:\s*", n)[:1]):
-                    nn = normal(teil)
-                    # nur der vordere Teil („Dragonheart“ statt „Dragonheart: Vengeance“): dann muss auch das Jahr dastehen,
-                    # sonst kommt der Trailer vom ersten Teil der Reihe
-                    if len(nn) >= 3 and (" " + nn + " ") in pad and (i == 0 or nn == normal(n) or passt):
-                        treffer = True
-            if jahre and jahr and not passt:
-                treffer = False
-            if not treffer:
+            p = name_punkte(t, e)
+            if not p:
                 continue
             gesehen.add(v["yt"])
-            l.append({"yt": v["yt"], "t": t, "q": "YouTube-Suche", "spr": "de" if DEUTSCH.search(t) else spr})
+            l.append({"yt": v["yt"], "t": t, "q": "YouTube-Suche", "spr": "de" if DEUTSCH.search(t) else spr, "punkte": p})
+    l.sort(key=lambda x: -min(3, x["punkte"]))          # die eindeutigen zuerst (sonst bleibt die Reihenfolge von YouTube)
     return l
 
 
@@ -360,7 +418,7 @@ def sicher_deutsch(k):
     return not UNTERTITEL.search(t) and ((k.get("q") == "KinoCheck" and k.get("spr") == "de") or bool(DEUTSCH_SICHER.search(t)))
 
 
-def _trailer_suchen(e, eigen, merker, toene):
+def _trailer_suchen(e, eigen, merker, toene, key):
     """Bester Trailer: der erste mit deutschem Ton. Gibt es keinen, der beste andere. None = gar keiner."""
     l = kandidaten(e, eigen)
     if l is None:
@@ -382,6 +440,10 @@ def _trailer_suchen(e, eigen, merker, toene):
             if yt_pruefen(yt, merker) is False:
                 continue
             n += 1
+            if k.get("punkte", 9) < 3:          # YouTube-Suche mit mehrdeutigem Titel: Beleg in der Beschreibung verlangen
+                i = yt_info(yt, toene)
+                if not i or not gehoert_dazu(i["text"], e, key):
+                    continue
             if sicher_deutsch(k):
                 return dict(k, ton="de")
             ton = yt_ton(yt, toene)
@@ -420,6 +482,13 @@ def befehl_trailer(alle=False, still=False, ohne_neu=False, suche_neu=False, max
             alter = jetzt - a.get("z", 0)
             if a.get("yt") and not a.get("ton") and sicher_deutsch(a):
                 a["ton"] = "de"
+            if a.get("q") == "YouTube-Suche" and not a.get("beleg"):
+                if name_punkte(a.get("t"), e) >= 3:
+                    a["beleg"] = 1
+                else:                         # aus der Zeit vor dieser Prüfung: nochmal ansehen, ob das der richtige Film ist
+                    neu[e["Id"]] = a
+                    dran.append(e)
+                    continue
             if a.get("ton") == "de" or (a.get("yt") and a.get("ton") and alter < 14 * 86400 and not suche_neu):
                 neu[e["Id"]] = a
                 continue
@@ -438,16 +507,28 @@ def befehl_trailer(alle=False, still=False, ohne_neu=False, suche_neu=False, max
         a = alt.get(e["Id"]) or {}
         tm = str((e.get("ProviderIds") or {}).get("Tmdb", ""))
         gleich = a.get("yt") and (str(a.get("tmdb") or tm) == tm) and (a.get("tmdb") or a.get("name") == e.get("Name"))
+        if gleich and not alle and a.get("q") == "YouTube-Suche" and not a.get("beleg"):
+            i = yt_info(a["yt"], toene) if name_punkte(a.get("t"), e) else None
+            if i and gehoert_dazu(i["text"], e, key):
+                a["beleg"] = 1
+                if a.get("ton") == "de":
+                    return dict(a, tmdb=tm)
+            else:
+                weg.add(e["Id"])                          # gehört wohl zu einem anderen Film
+                gleich = False
         if gleich and not alle and not a.get("ton") and not eigen.get(e["Id"]) and not eigen.get("tmdb:" + tm):
             ton = yt_ton(a["yt"], toene)
             if ton == "de":                               # der bisherige ist schon deutsch? Dann bleibt er
                 return dict(a, ton="de", spr="de", tmdb=tm)
             if ton is None:
                 weg.add(e["Id"])                          # Video gibt es nicht mehr
-        b = _trailer_suchen(e, eigen, merker, toene)
+        b = _trailer_suchen(e, eigen, merker, toene, key)
         if b and b.get("yt"):
-            return {"yt": b["yt"], "t": b.get("t", ""), "q": b["q"], "spr": "de" if b.get("ton") == "de" else "en", "ton": b.get("ton", "?"),
-                    "name": e.get("Name"), "tmdb": tm, "z": jetzt}
+            r = {"yt": b["yt"], "t": b.get("t", ""), "q": b["q"], "spr": "de" if b.get("ton") == "de" else "en", "ton": b.get("ton", "?"),
+                 "name": e.get("Name"), "tmdb": tm, "z": jetzt}
+            if b["q"] == "YouTube-Suche":
+                r["beleg"] = 1
+            return r
         return {"yt": "", "keiner": True, "name": e.get("Name"), "j": e.get("ProductionYear"), "tmdb": tm, "z": jetzt}
 
     def sichern():
