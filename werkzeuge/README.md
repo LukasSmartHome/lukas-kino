@@ -182,6 +182,9 @@ Läuft im File editor auf dem Pi (Kopie in `/config/kino_werkzeuge/`, Jellyfin-S
   Seit 23.12.2026 zählt, was wirklich gesprochen wird: die Sprache kommt aus den automatischen Untertiteln der YouTube-Seite
   (`yt_ton`), ein deutscher Trailer gewinnt immer. Zwischen zwei YouTube-Seiten liegen 7 Sekunden; bei „429“ hört der Lauf auf
   und der nächste macht weiter. `--pruefen` = alle noch ungeprüften auf einmal.
+  Aus der YouTube-Suche zählt nur, was sicher zum Film gehört: ein eindeutiger Titel (`name_punkte` ab 3) oder ein Beleg in der
+  Beschreibung des Videos (`gehoert_dazu`: Darsteller, Regie, beim ganzen Filmnamen das genaue Jahr, oder die Handlung). Sonst
+  kommt bei „Black Box“ (2020) der Trailer des Films von 2021. Lieber der richtige auf Englisch als ein falscher auf Deutsch.
 - `kategorien` – seit 23.12.2026 steht jeder Film nur noch in **einer** Kategorie (siehe `kino_katalog.py`). Ohne `--los` nur
   Vorschau, `--alt` zeigt die frühere Einteilung nach Genres (`kategorien.json`).
 - `luecken` – fehlende Beschreibungen, Poster und Hintergründe; seit 23.12.2026 auch Hintergründe unter 1900 Pixel gegen
@@ -189,7 +192,11 @@ Läuft im File editor auf dem Pi (Kopie in `/config/kino_werkzeuge/`, Jellyfin-S
   alte liegt auf der 14-TB-Platte unter `Kino/_Pruefen/Hintergruende_alt`. `hintergrund ID ADRESSE` setzt einen von Hand, der
   bleibt dann fest (`hintergrund_geprueft.json`).
 - `taeglich` – der Lauf der Automation „Kino-Pflege“: Zuordnung, Trailer, Kategorien, Qualität, Filmreihen, Lücken, Logos,
-  Querformat-Kacheln, Katalog. Kein Schritt hält den nächsten auf.
+  Querformat-Kacheln, Katalog, Vorschaubilder. Kein Schritt hält den nächsten auf.
+- `vorwaermen [filme|fotos|alles] [--neue] [--max N]` – lässt Jellyfin die Bilder schon vorher in den Größen der Fernseher
+  berechnen. Absichtlich langsam (ein Bild nach dem anderen, 2 je Sekunde): Der Pi hat nur 4 GB, ein schneller Lauf hat Jellyfin
+  am 23.12.2026 abstürzen lassen. Wartet, wenn jemand schaut oder weniger als 600 MB frei sind. Notbremse: Datei
+  `vorwaermen_pause` neben das Skript legen.
 - `daten` – alle Filme mit Genres, Sammlungen und Trailer-Anzahl als JSON (zum Prüfen).
 - `auto` – Trailer und Kategorien nacheinander, kurze Ausgabe.
 
