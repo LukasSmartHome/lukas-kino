@@ -1033,6 +1033,26 @@ def _hintergruende_schaerfen(filme, key, los, still, hoechstens=40):
 WEBP = "image/webp,image/apng,image/*,*/*;q=0.8"   # so fragt der Browser der LG-Fernseher (bekommt WebP)
 
 
+def _luft_holen(key, grenze_mb=450, hoechstens=7200):
+    """Vorwärmen soll niemanden stören (seit 23.12.2026): warten, solange jemand einen Film schaut oder der Speicher
+    des Pi knapp ist. Nach zwei Stunden geht es trotzdem weiter."""
+    bis = time.time() + hoechstens
+    while time.time() < bis:
+        try:
+            with open("/proc/meminfo") as f:
+                frei = int(re.search(r"MemAvailable:\s+(\d+)", f.read()).group(1)) // 1024
+        except Exception:
+            frei = grenze_mb
+        try:
+            schaut = any(s.get("NowPlayingItem") and not (s.get("PlayState") or {}).get("IsPaused")
+                         for s in (anfrage("/Sessions?activeWithinSeconds=180", key) or []))
+        except Exception:
+            schaut = False
+        if frei >= grenze_mb and not schaut:
+            return
+        time.sleep(30)
+
+
 def befehl_vorwaermen(teil="alles", faeden=2, nur_neue=False):
     """Alle Vorschaubilder einmal in genau den Größen anfragen, die die Fernseher benutzen. Jellyfin rechnet jedes Bild
     beim ersten Abruf aus dem Original (bei Fotos 12 Megapixel) klein und legt es in seinen Zwischenspeicher – danach
@@ -1063,6 +1083,8 @@ def befehl_vorwaermen(teil="alles", faeden=2, nur_neue=False):
 
     def eins(arg):
         pfad, accept = arg
+        if stand["fertig"] % 20 == 0:
+            _luft_holen(key)
         kopf = {"Authorization": 'MediaBrowser Token="{}"'.format(key)}
         if accept:
             kopf["Accept"] = accept
@@ -1222,8 +1244,7 @@ if __name__ == "__main__":
                 except Exception as fx:
                     teile.append("{} fehler {}".format(titel, str(fx)[:40]))
             if os.path.exists(os.path.join(WERK, "vorwaermen_pause")):
-                # pausiert (Lukas 03.11.2026): Vorwärmen füllt über Jellyfin die Platte, erst nach dem Umzug der Filme
-                # auf die 14-TB-Platte fortsetzen – dann die Datei vorwaermen_pause löschen
+                # Notbremse: liegt die Datei vorwaermen_pause hier, wird nichts vorgewärmt (z. B. während eines Umzugs)
                 teile.append("Bilder pausiert")
             else:
                 befehl_vorwaermen("alles", 1, nur_neue=True)   # 1 Faden: Pi hat nur 4 GB RAM (04.11.2026)
