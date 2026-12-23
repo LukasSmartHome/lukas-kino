@@ -213,9 +213,24 @@ Läuft im File editor auf dem Pi (Kopie in `/config/kino_werkzeuge/`, Jellyfin-S
 - `katalog` – `/share/kino/katalog.json` für die Apps: je Film Kategorie, Themen, Leute, Filmreihe und Stand der Kachel. Die Themen
   („Weltraum“, „Haie“, „Weihnachten“ …) stehen in `themen.json`: `worte` = was man tippen kann, `muster` = TMDB-Stichwörter.
 
-## genre_kunst/ – gezeichnete Bilder für die Kategorien (16.11.2026)
+## genre_kunst/ – Bilder und Videos für die Kategorien
 
-Statt einfarbiger Kacheln mit „SAMMLUNG“ und Strich hat jede der 15 Kategorien ein gezeichnetes Motiv, alle im selben
+### Bilder und Videos von Lukas (seit 23.12.2026, aktuell im Einsatz)
+
+Je Kategorie ein hochkantes Bild und ein Video (1024 x 1536, 6 s, mit ChatGPT gemacht). `genre_medien.py` baut daraus alles Weitere:
+
+- `vorschau` = Blatt mit allen Ausschnitten, `bauen [Name …]` = alles, `kacheln` und `webp` = nur diese Teile. Vorlagen in `roh/`, Ergebnis in `aus/`
+  (beides nicht im Repository). Braucht ffmpeg, OpenCV und Pillow.
+- Das Bild sitzt rechts, links geht es gespiegelt, weich und dunkel weiter (dort steht der Text). Ausschnitt und Versatz je Kategorie stehen in `KAT`.
+- Die letzten 12 Bilder des Videos blenden in den Anfang über, dadurch hat die Schleife keinen Ruck.
+- Ergebnis: `genre/` (`genre.json`, je Kategorie `.mp4` 1920 x 1080 fürs TCL und `.webp` für die LG), `kachel/` (mit Name) und `breit/` für Jellyfin.
+- Die fertigen Dateien liegen im eigenen Zweig `genre-medien` (86 MB, ohne Verlauf, damit `filme` klein bleibt) und auf dem Pi unter
+  `/share/kino/genre/` (`genre.json` immer zuletzt kopieren). In Jellyfin setzt sie `genre_bilder_hochladen.py ORDNER --los`.
+- Zurück zu den gezeichneten Bildern: `genre.json` auf dem Pi umbenennen und die Bilder aus `genre_bilder.tar` bzw. `bilder/` hochladen.
+
+### Gezeichnete Bilder (16.11.2026, Reserve)
+
+Statt einfarbiger Kacheln mit „SAMMLUNG“ und Strich hatte jede der 15 Kategorien ein gezeichnetes Motiv, alle im selben
 Stil (flache Scherenschnitt-Plakate in der Farbe der Kategorie, Name unten).
 
 - `genre_kunst.py` zeichnet je Kategorie eine Kachel (1000 x 1500, mit Name) und einen Hintergrund (1920 x 1080, Motiv
@@ -226,7 +241,7 @@ Stil (flache Scherenschnitt-Plakate in der Farbe der Kategorie, Name unten).
 - `genre_bilder_hochladen.py` setzt sie in Jellyfin als Bild (Primary) und Hintergrund (Backdrop) der Sammlungen.
   Ohne `--los` nur Vorschau; die alten Kachel-Bilder werden vorher gesichert, `--zurueck` holt sie wieder.
 
-Die TCL-App (`GenreEffekt.java`) und die LG-Oberfläche (`FX` in `app.js`) lassen über dem Hintergrund etwas Passendes
+Die TCL-App (`GenreEffekt.java`) und die LG-Oberfläche (`FX` in `app.js`) lassen dann (nur ohne `genre.json`) über dem Hintergrund etwas Passendes
 laufen (Funken, Konfetti, Fledermäuse, Regen, Herzen …). Die Bilder bekommen ein feines Korn, und die Oberflächen laden sie in
 bester Qualität (`quality=96`, am TCL in voller Farbtiefe) – sonst sieht man in den Farbverläufen Streifen.
 Die Kategorie „Familie & Animation“ heißt seit 16.11.2026 „Kindheit“ (`--umbenennen` im Hochlade-Skript). Wer das Motiv verschiebt, muss dort die Lage nachziehen

@@ -46,6 +46,16 @@ Wie am TCL: eine geöffnete Kategorie, Filmreihe oder „Gesehen“ ist eine Pos
   `app.css` auf dem Pi sind neuer → einmal neu laden, nie während Film, Trailer oder Musik.
 - Stand davor auf dem Pi: `app.js.bak_vor_netflixsuche_23-12-2026`, `app.css.bak_vor_netflixsuche_23-12-2026`.
 
+## Kategorien mit Bild und Video (seit 23.12.2026)
+
+- Kachel und ruhiger Hintergrund kommen wie bisher aus Jellyfin (Bild und Hintergrund der 16 Sammlungen). Bleibt man kurz auf einer Kategorie
+  stehen oder öffnet sie, blendet darüber ein bewegtes WebP ein (`genreLaden`, `szFilmSetzen` in `app.js`, `#szfilm` in `app.css`).
+- Dateien auf dem Pi: `/share/kino/genre/` (`genre.json` = welche Kategorie welche Datei, wie weit das Bild in der geöffneten Kategorie nach
+  oben rutscht, `stand` für den Browser-Zwischenspeicher). Neue Bilder: `stand` in `genre.json` ändern.
+- Bewusst kein `<video>`: der Fernseher hat dafür nur einen Abspieler, der für Filme und Musik frei bleiben soll.
+- Im leichten Modus (`LEICHT`, Jonas) bleibt es beim ruhigen Bild. Fehlt `genre.json`, laufen wie früher die gezeichneten Teilchen (`FX`).
+- Stand davor auf dem Pi: `app.js.bak_vor_genrevideos_23-12-2026`, `app.css.bak_vor_genrevideos_23-12-2026`.
+
 ## Schneller Start, kein Intro (seit 16.11.2026)
 
 - Das Start-Intro ist entfernt (Wunsch Lukas: nervt auf Dauer, lauter Ton). Die Datei `/share/kino/intro.mp4` wird nicht mehr geladen.

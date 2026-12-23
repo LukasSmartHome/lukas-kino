@@ -32,12 +32,19 @@ Eigene Oberfläche für die Filme auf dem Jellyfin-Server im Heimnetz (`http://1
 - `Jellyfin.java` – Anmeldung nur per Quick Connect (Code am Fernseher, in Jellyfin bestätigen), Listen, Bilder, Wiedergabe-Meldungen.
 - `Katalog.java` – seit 23.12.2026: alle Filme einmal im Speicher (aus `katalog.json` vom Pi und Jellyfin). Kategorien und Filmreihen öffnen damit sofort.
 - `Suche.java` – Suche wie bei Netflix (seit 23.12.2026): Titel, Schauspieler, Regie, Themen („Weltraum“, „Haie“), Kategorien, Jahrzehnte, Beschreibung und Tippfehler. Dieselben Regeln stehen in `lg/web/app.js`; beide Fassungen müssen gleich bleiben.
+- `GenreVideo.java` – seit 1.0.77 (23.12.2026): bewegter Hintergrund der Kategorien. Ein tonloses Video (6 s, Schleife ohne Ruck) läuft unter der
+  Bühne, sobald man kurz auf einer Kategorie steht oder sie öffnet. Die Dateien kommen vom Pi (`/share/kino/genre/`, Verzeichnis `genre.json`)
+  und werden einmal in den Zwischenspeicher der App kopiert. Vor jedem Film, Trailer oder App-Wechsel wird der Decoder freigegeben (`aus()`),
+  nach etwa 10 Minuten ohne Taste hält das Video an. Fehlt `genre.json`, erscheinen wie früher die gezeichneten Teilchen (`GenreEffekt.java`).
 - `Bilder.java` – sparsamer Bildlader (RGB_565, 40 MB Zwischenspeicher), weil der Fernseher nur 2,4 GB Arbeitsspeicher hat.
 
 ## Bauen
 
 GitHub Actions baut bei jedem Push die APK und hängt sie als `lukas-kino.apk` an ein Release.
 Der Schlüssel in `signing/` ist absichtlich öffentlich: Er sorgt nur dafür, dass neue Versionen über die alte installiert werden können.
+
+Einspielen per ADB: APK nach `/data/local/tmp/` laden, `pm install -r …`, danach sofort
+`am start -a android.intent.action.MAIN -c android.intent.category.HOME` – sonst liegt nach der Installation die App darunter vorn (z. B. Netflix).
 
 ## Startseite
 
