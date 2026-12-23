@@ -3836,7 +3836,9 @@ public class FilmeActivity extends Activity {
                 // links hinter dem Namen und ab den Postern wird es ruhig
                 float kv = Ani.EASE.getInterpolation(Math.max(0f, Math.min(1f, s.kopfAnim)));
                 float kante = RASTER_OBEN_KLEIN + (SZENE_OBEN_GROSS - RASTER_OBEN_KLEIN) * kv + 14;
-                p.setShader(new LinearGradient(0, 0, 0, kante, new int[]{0x26050608, 0x33050608, 0xD9050608},
+                // weiter unten liegt die Zeile mit Name, Jahr und Auflösung über dem Motiv (bei Horror über dem Mond): dort dunkler
+                int a0 = Math.round(0x26 + (0xA6 - 0x26) * (1f - kv)), a1 = Math.round(0x33 + (0xB8 - 0x33) * (1f - kv));
+                p.setShader(new LinearGradient(0, 0, 0, kante, new int[]{a0 << 24 | 0x050608, a1 << 24 | 0x050608, 0xD9050608},
                         new float[]{0f, 0.72f, 1f}, Shader.TileMode.CLAMP));
                 c.drawRect(0, 0, 1920, kante, p);
                 p.setShader(null);

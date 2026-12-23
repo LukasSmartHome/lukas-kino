@@ -1443,7 +1443,7 @@ body {
 #wand.szene.klein {
   background:
     linear-gradient(90deg, rgba(5, 6, 8, .65) 0, rgba(5, 6, 8, 0) 1000px) 0 0 / 1920px 126px no-repeat,
-    linear-gradient(180deg, rgba(5, 6, 8, .2) 0, rgba(5, 6, 8, .3) 80px, rgba(5, 6, 8, .85) 126px, rgba(5, 6, 8, .85) 100%);
+    linear-gradient(180deg, rgba(5, 6, 8, .65) 0, rgba(5, 6, 8, .72) 80px, rgba(5, 6, 8, .85) 126px, rgba(5, 6, 8, .85) 100%);   /* dunkler: hier liegt die Schrift über dem Motiv */
 }
 #wand.poster.szene .w-name { top: 120px; font-size: 90px; }
 #wand.poster.szene .w-info { top: 232px; }
