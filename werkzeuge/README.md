@@ -179,12 +179,32 @@ Läuft im File editor auf dem Pi (Kopie in `/config/kino_werkzeuge/`, Jellyfin-S
   YouTube-Suche (ganzer Filmname und Jahr müssen passen). OmU/Untertitel nach hinten, jeder Kandidat per oEmbed geprüft.
   Ohne Schalter nur neue Filme und solche ohne Trailer (älter als 7 Tage); `--alle` alles neu, `--ohne` nur die ohne Trailer,
   `--suche` die Treffer der YouTube-Suche nochmal. Die TV-Apps nehmen zuerst diese Liste.
-- `kategorien` – gleicht die Jellyfin-Sammlungen mit `kategorien.json` ab (Genre → Kategorie plus Ausnahmen je Film, Schlüssel
-  `tmdb:ID`, `dazu`/`weg`). Ohne `--los` nur Vorschau. Ein Film darf in mehreren Kategorien stehen.
+  Seit 23.12.2026 zählt, was wirklich gesprochen wird: die Sprache kommt aus den automatischen Untertiteln der YouTube-Seite
+  (`yt_ton`), ein deutscher Trailer gewinnt immer. Zwischen zwei YouTube-Seiten liegen 7 Sekunden; bei „429“ hört der Lauf auf
+  und der nächste macht weiter. `--pruefen` = alle noch ungeprüften auf einmal.
+- `kategorien` – seit 23.12.2026 steht jeder Film nur noch in **einer** Kategorie (siehe `kino_katalog.py`). Ohne `--los` nur
+  Vorschau, `--alt` zeigt die frühere Einteilung nach Genres (`kategorien.json`).
+- `luecken` – fehlende Beschreibungen, Poster und Hintergründe; seit 23.12.2026 auch Hintergründe unter 1900 Pixel gegen
+  größere ohne Schrift. Je Film gibt es nur **einen** Hintergrund (Jellyfin merkt sich bei mehreren die Reihenfolge nicht); der
+  alte liegt auf der 14-TB-Platte unter `Kino/_Pruefen/Hintergruende_alt`. `hintergrund ID ADRESSE` setzt einen von Hand, der
+  bleibt dann fest (`hintergrund_geprueft.json`).
+- `taeglich` – der Lauf der Automation „Kino-Pflege“: Zuordnung, Trailer, Kategorien, Qualität, Filmreihen, Lücken, Logos,
+  Querformat-Kacheln, Katalog. Kein Schritt hält den nächsten auf.
 - `daten` – alle Filme mit Genres, Sammlungen und Trailer-Anzahl als JSON (zum Prüfen).
-- `auto` – beides nacheinander, höchstens 60 neue Filme je Lauf (für einen späteren Sensor alle 6 Stunden).
-- Nach dem Filme4-Umzug: `trailer`, dann `kategorien` ansehen und `kategorien --los`; neue Filme mit falschen Genres in
-  `kategorien.json` eintragen.
+- `auto` – Trailer und Kategorien nacheinander, kurze Ausgabe.
+
+## kino_katalog.py – Kategorien, Suche und Querformat-Kacheln (Konto B, 23.12.2026)
+
+- `zuordnung [--los]` – Filme, die Jellyfin am Dateinamen falsch erkannt hat, dem richtigen TMDB-Film zuordnen. Die Liste
+  `zuordnung.json` (Dateiname → TMDB-Nummer) liegt nur auf dem Pi.
+- `einteilung [--los]` – jeder Film in genau einer der 16 Kategorien (neu: „Space“). Von Hand (`kategorien_filme.json` auf dem Pi,
+  Schlüssel `tmdb:N`) > Filmreihe bleibt zusammen > `kategorien_modell.json` (aus den Hand-Entscheidungen gelernt: Genres und
+  TMDB-Stichwörter). Die Filmreihen-Sammlungen bleiben unberührt.
+- `kacheln [--alle|--nur ID]` – Kacheln im Querformat (640x360) für die Kategorien in `KACHEL_KATEGORIEN`, bisher Horror: ein
+  Szenenbild ohne Schrift, unten abgedunkelt, das Film-Logo immer an derselben Stelle. Bildwahl je Film in `kacheln.json` auf dem Pi
+  (`bild`, `fokus`, `zoom`, `hell`, `titel`, `ohne_logo`, `weiss`). Ergebnis unter `/share/kino/kacheln/`.
+- `katalog` – `/share/kino/katalog.json` für die Apps: je Film Kategorie, Themen, Leute, Filmreihe und Stand der Kachel. Die Themen
+  („Weltraum“, „Haie“, „Weihnachten“ …) stehen in `themen.json`: `worte` = was man tippen kann, `muster` = TMDB-Stichwörter.
 
 ## genre_kunst/ – gezeichnete Bilder für die Kategorien (16.11.2026)
 
@@ -194,6 +214,8 @@ Stil (flache Scherenschnitt-Plakate in der Farbe der Kategorie, Name unten).
 - `genre_kunst.py` zeichnet je Kategorie eine Kachel (1000 x 1500, mit Name) und einen Hintergrund (1920 x 1080, Motiv
   oben rechts, ohne Schrift). Braucht `rsvg-convert` und Pillow. Aufruf: `python3 genre_kunst.py zielordner`.
 - `genre_bilder.tar` = die fertigen Bilder (Ordner `kachel/` und `breit/`).
+- `space.c` und `space.py` rechnen die Bilder für „Space“ (Ringplanet, Nebel, Asteroiden, Raumschiff; seit 23.12.2026), fertig unter
+  `bilder/`.
 - `genre_bilder_hochladen.py` setzt sie in Jellyfin als Bild (Primary) und Hintergrund (Backdrop) der Sammlungen.
   Ohne `--los` nur Vorschau; die alten Kachel-Bilder werden vorher gesichert, `--zurueck` holt sie wieder.
 

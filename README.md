@@ -30,6 +30,8 @@ Eigene Oberfläche für die Filme auf dem Jellyfin-Server im Heimnetz (`http://1
 - `FilmeActivity.java` – Bühne 1920x1080: großes Hintergrundbild des ausgewählten Films, Logo bzw. Titel, Jahr, Dauer, FSK, Bewertung, Inhalt. Darunter Reihen nur mit Postern (kein Text): Weiterschauen, Neu, Kategorien, jede Kategorie einzeln, Alle Filme. OK = Details mit Abspielen/Fortsetzen/Von vorne, Kategorie öffnen = alle Filme der Kategorie.
 - `PlayerActivity.java` – eigener Player (Media3/ExoPlayer, Direct Play der Originaldatei): OK Pause/Weiter, links/rechts spulen (halten = schneller), hoch/runter Ton und Untertitel, Zurück beendet. Meldet den Fortschritt alle 10 s an Jellyfin.
 - `Jellyfin.java` – Anmeldung nur per Quick Connect (Code am Fernseher, in Jellyfin bestätigen), Listen, Bilder, Wiedergabe-Meldungen.
+- `Katalog.java` – seit 23.12.2026: alle Filme einmal im Speicher (aus `katalog.json` vom Pi und Jellyfin). Kategorien und Filmreihen öffnen damit sofort.
+- `Suche.java` – Suche wie bei Netflix (seit 23.12.2026): Titel, Schauspieler, Regie, Themen („Weltraum“, „Haie“), Kategorien, Jahrzehnte, Beschreibung und Tippfehler. Dieselben Regeln stehen in `lg/web/app.js`; beide Fassungen müssen gleich bleiben.
 - `Bilder.java` – sparsamer Bildlader (RGB_565, 40 MB Zwischenspeicher), weil der Fernseher nur 2,4 GB Arbeitsspeicher hat.
 
 ## Bauen

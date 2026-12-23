@@ -34,6 +34,16 @@ Verweise auf denselben Ordner):
 
 Wie am TCL: eine geöffnete Kategorie, Filmreihe oder „Gesehen“ ist eine Poster-Wand (`posterWandFuellen`, 9 Poster nebeneinander, `#wand.poster`), keine Reihen nach Jahren mehr. Genre-Kategorie = Sammlung mit Farbe in `FARBEN`, alles andere ist eine Filmreihe (`istFilmreihe`). Kachel „Sammlungen“ vorn in den Kategorien; im Genre steht eine Filmreihe als eine Kachel, wenn dort mindestens 2 ihrer Filme liegen. Einspielen: `werkzeuge/kino_web_patch_wand_1611.py` (Stand davor auf dem Pi: `app.js.bak_vor_wand2_16-11-2026`).
 
+## Suche, eine Kategorie je Film, Querformat bei Horror (seit 23.12.2026)
+
+- Gleiche Suche wie am TCL (`Suche`, `Index` in `app.js`, siehe `Suche.java`): Themen, Leute, Kategorien, Jahrzehnte, Tippfehler. Tasten
+  „Leerzeichen“, „Löschen“ (halten löscht schneller), „Alles löschen“, darunter Vorschläge zum Antippen.
+- `katalogLaden` holt alle Filme einmal in den Speicher, Kategorien und Filmreihen öffnen ohne neue Abfrage.
+- Kategorien aus `quer` in `katalog.json` (bisher nur Horror) zeigen Kacheln im Querformat aus `/share/kino/kacheln/` (`querKarte`).
+- Die Auflösung der Datei (1080p, 720p, 576p …) steht bei jedem Film neben „DVD“ bzw. „Blu-ray“.
+- Filmreihen, von denen nur ein Film da ist, werden nicht als Sammlung gezeigt.
+- Stand davor auf dem Pi: `app.js.bak_vor_netflixsuche_23-12-2026`, `app.css.bak_vor_netflixsuche_23-12-2026`.
+
 ## Schneller Start, kein Intro (seit 16.11.2026)
 
 - Das Start-Intro ist entfernt (Wunsch Lukas: nervt auf Dauer, lauter Ton). Die Datei `/share/kino/intro.mp4` wird nicht mehr geladen.
