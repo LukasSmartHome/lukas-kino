@@ -346,7 +346,7 @@ def aehnliche(filme, kat, zu_reihe, wie_viele=8):
         for x in t:
             wie_oft[x] = wie_oft.get(x, 0) + 1
     n = len(filme)
-    wert = {t: math.log(n / z) for t, z in wie_oft.items() if 1 < z <= n * 0.2}
+    wert = {t: min(4.0, math.log(n / z)) for t, z in wie_oft.items() if 1 < z <= n * 0.2}   # ein einzelnes seltenes Stichwort entscheidet nicht allein
     mit = {}
     for i, t in tag.items():
         for x in t:
@@ -372,11 +372,12 @@ def aehnliche(filme, kat, zu_reihe, wie_viele=8):
             for j in bei[p]:
                 z[j] = z.get(j, 0) + 2.5
         for j in in_kat.get(kat.get(i), ()):
-            z[j] = z.get(j, 0) + 5
+            z[j] = z.get(j, 0) + 7
         r = zu_reihe.get(i)
         for j in list(z):
             z[j] += 1.2 * len(genre[i] & genre[j]) + 0.5 * note[j] + (8 if r and zu_reihe.get(j) == r else 0)
         z.pop(i, None)
+        z = {j: w for j, w in z.items() if (kat.get(i) == "Kindheit") == (kat.get(j) == "Kindheit")}   # Kinderfilme bleiben unter sich
         aus[i] = [j[:8] for j in sorted(z, key=lambda j: -z[j])[:wie_viele]]
     return aus
 
