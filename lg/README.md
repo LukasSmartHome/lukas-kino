@@ -34,6 +34,18 @@ Verweise auf denselben Ordner):
 
 Wie am TCL: eine geöffnete Kategorie, Filmreihe oder „Gesehen“ ist eine Poster-Wand (`posterWandFuellen`, 9 Poster nebeneinander, `#wand.poster`), keine Reihen nach Jahren mehr. Genre-Kategorie = Sammlung mit Farbe in `FARBEN`, alles andere ist eine Filmreihe (`istFilmreihe`). Kachel „Sammlungen“ vorn in den Kategorien; im Genre steht eine Filmreihe als eine Kachel, wenn dort mindestens 2 ihrer Filme liegen. Einspielen: `werkzeuge/kino_web_patch_wand_1611.py` (Stand davor auf dem Pi: `app.js.bak_vor_wand2_16-11-2026`).
 
+## Flüssig auf den LGs (24.12.2026 abends, an Jonas’ LG B5 gemessen)
+
+- Nie `setTimeout` hintereinander stellen, um Pausen zu machen: Der LG lässt verkettete Timer nur etwa einmal pro Sekunde laufen (Katalog
+  fertig nach 21–55 s). `beimNaechstenBild` bzw. `inRuhe` nehmen (jetzt 5 s). `inRuhe` wartet auch, solange jemand blättert.
+- Bilder nur so groß holen, wie sie gezeigt werden (Bühne = 1920x1080). Kategorie-Kacheln kamen mit 588 statt 330 Höhe: 0,3 s Hänger.
+- `reihenZeichnen` baut die übernächste Reihe erst nach der Bewegung (`vorbauen`), Logos werden erst geprüft, wenn man stehen bleibt.
+- `seiteMalen` läuft in Schritten, das Bild wird vorher nebenher entpackt (`seiteBildHolen`). Bewegtes Bild einer Kategorie pausiert
+  beim Blättern (`szPause`). Film gleich nach dem Start geöffnet: wechselt auf die neue Ansicht, sobald der Katalog da ist.
+- `fassungPruefen`: eigener Stand wird gleich nach dem Start gemerkt, nach dem Zurückkommen dreimal geschaut.
+- Gemessen (Bilder/s): Startseite runter 24 → 38, zweiter Durchgang 47, Kategorie blättern 38 → 50–55, längster Hänger 0,5 → 0,1 s.
+- Messanzeige zum Wiederholen: `/config/kino_werkzeuge/messung_lg_24-12-2026/`. Stand davor auf dem Pi: `app.js.bak_vor_fluessig_24-12-2026`.
+
 ## Neue Filmansicht, breite Kacheln, Schriftzüge der Kategorien (seit 24.12.2026)
 
 - Neue Filmansicht für alle Filme (`seiteZeichnen`, `seiteMalen`): Bild rechts mit eigenem Platz, Text links immer an derselben Stelle,

@@ -334,8 +334,21 @@
       return this.liste('/Items?userId=' + this.benutzer + '&parentId=' + id
         + '&sortBy=IsFolder,PremiereDate,DateCreated,SortName&sortOrder=Ascending&fields=' + FELDER_FOTO);
     },
-    suchIndex: function () {
-      return this.liste('/Items?userId=' + this.benutzer + '&includeItemTypes=Movie,Series&recursive=true&sortBy=SortName&fields=' + FELDER);
+    /** In Portionen (24.12.2026): Über 900 Filme auf einmal auszupacken hielt den LG fast 0,4 s an – mitten im Blättern. */
+    suchIndex: async function () {
+      const alle = [], da = {}, n = 120;
+      for (let ab = 0; ab < 30000; ab += n) {
+        const l = await this.liste('/Items?userId=' + this.benutzer + '&includeItemTypes=Movie,Series&recursive=true&sortBy=SortName,DateCreated'
+          + '&enableTotalRecordCount=false&startIndex=' + ab + '&limit=' + n + '&fields=' + FELDER);
+        l.forEach(function (e) {
+          if (!e || da[e.Id]) return;
+          da[e.Id] = true;
+          alle.push(e);
+        });
+        if (l.length < n) break;
+        await inRuhe();
+      }
+      return alle;
     },
     film: function (id) {
       return this.anfrage('GET', '/Items/' + id + '?userId=' + this.benutzer + '&fields=' + FELDER + ',MediaSources,MediaStreams');
@@ -364,8 +377,9 @@
     return SERVER + '/Items/' + id + '/Images/Backdrop/0?fillWidth=' + (LEICHT ? 1280 : 1920) + '&quality=' + (LEICHT ? 80 : 85) + mitTag(tag);
   }
   // Gezeichnete Genre-Bilder (Kachel und Hintergrund einer Kategorie): beste Qualität, damit die weichen Farbverläufe
-  // keine Streifen zeigen (Meldung Lukas 16.11.2026)
-  function genreKachel(id, tag) { return SERVER + '/Items/' + id + '/Images/Primary?fillHeight=588&quality=96' + mitTag(tag); }
+  // keine Streifen zeigen (Meldung Lukas 16.11.2026). Höhe wie bei den Filmpostern: Gezeigt werden höchstens 323 Punkte,
+  // mit 588 stand der LG beim Erreichen der Reihe „Kategorien“ jedes Mal 0,3 s (gemessen 24.12.2026).
+  function genreKachel(id, tag) { return SERVER + '/Items/' + id + '/Images/Primary?fillHeight=330&quality=96' + mitTag(tag); }
   function genreHintergrund(id, tag) {
     return SERVER + '/Items/' + id + '/Images/Backdrop/0?fillWidth=' + (LEICHT ? 1280 : 1920) + '&quality=96' + mitTag(tag);
   }
@@ -819,6 +833,32 @@
 
   const KAT = { stand: null, zeit: 0, laedt: null, pi: null };
 
+  /** Beim nächsten Bild weitermachen. Nicht per setTimeout: Hintereinander gestellte Timer lässt der LG nur etwa einmal
+   *  pro Sekunde laufen – der Katalog brauchte dadurch über 20 s statt 5 s (gemessen 24.12.2026). */
+  function beimNaechstenBild(f) {
+    let lief = false;
+    const einmal = function () {
+      if (lief) return;
+      lief = true;
+      f();
+    };
+    requestAnimationFrame(einmal);
+    setTimeout(einmal, 1000);                             // falls gerade nichts gezeichnet wird
+  }
+
+  /** Kurz Luft für das Bild, und solange jemand blättert, wartet die Arbeit im Hintergrund (höchstens 12 s). */
+  function inRuhe() {
+    return new Promise(function (fertig) {
+      const seit = Date.now();
+      const pruefen = function () {
+        const jetzt = Date.now();
+        if (jetzt - letzteZeit < 380 && jetzt - seit < 12000) beimNaechstenBild(pruefen);
+        else fertig();
+      };
+      beimNaechstenBild(pruefen);
+    });
+  }
+
   function katalogLaden(maxAlter) {
     if (KAT.laedt) return KAT.laedt;
     if (KAT.stand && Date.now() - KAT.zeit < (maxAlter || 0)) return Promise.resolve(KAT.stand);
@@ -845,7 +885,7 @@
     Object.keys(qr).forEach(function (i) { s.quer[i] = qr[i]; s.querReihen = true; });
     const leute = (k && k.leute) || [], filme = (k && k.filme) || {};
     s.index = new Suche.Index((k && k.themen) || []);
-    let n = 0;
+    let n = 0, seit = performance.now();
     for (let i = 0; i < items.length; i++) {
       const o = items[i];
       if (!o) continue;
@@ -866,7 +906,10 @@
         genres: (o.Genres || []).concat(typ(o) === 'Series' ? ['Serie'] : []), leute: (x.p || []).map(function (p) { return leute[p]; }).filter(Boolean),
         themen: x.t || [], stark: x.s || [], inhalt: o.Overview, jahr: o.ProductionYear || 0, note: note(o) });
       // in kleinen Portionen, damit der Fernseher dabei nicht hakt
-      if (i % 40 === 39) await new Promise(function (f) { setTimeout(f, 0); });
+      if (performance.now() - seit > 6) {
+        await inRuhe();
+        seit = performance.now();
+      }
     }
     s.mitKategorien = n > 50;
     return s;
@@ -3234,6 +3277,18 @@
     }, 600);
   }
 
+  /** Beim Blättern in der geöffneten Kategorie steht das bewegte Bild still (24.12.2026): Es zu entpacken und gleichzeitig neue
+   *  Kacheln zu zeichnen schafft der LG nicht flüssig. Nach einer guten Sekunde Ruhe läuft es weiter. */
+  let szRuheTimer = 0, szTaste = 0;
+  function szPause() {
+    clearTimeout(szRuheTimer);
+    const img = szJetzt && szJetzt.img;
+    if (!img) return;
+    const rest = seite.raster && ansicht === A.LISTE ? szTaste + 1200 - Date.now() : 0;
+    img.style.display = rest > 0 ? 'none' : '';
+    if (rest > 0) szRuheTimer = setTimeout(szPause, rest + 20);
+  }
+
   /** Poster-Wand einer Genre-Kategorie mit gezeichneter Szene. Hängt nur an der Seite, nicht am gerade geladenen Bild –
    *  sonst sprang die Wand beim Öffnen einer Filmreihe aus einer Kategorie erst tief und dann hoch (Meldung Lukas 21.11.2026). */
   function wandMitSzene(s) {
@@ -3260,6 +3315,7 @@
     fxSetzen(liste && bgGenre && !GENRE[bgGenre] ? bgGenre : null);
     el.fx.style.transform = hub;
     szFilmSetzen(liste && bgGenre && !P.offen && !T.offen ? bgGenre : null);
+    szPause();
     el.szfilm.style.transform = hub;
   }
 
@@ -3462,7 +3518,7 @@
       const c = document.createElement('canvas');
       c.width = 64;
       c.height = 32;
-      const g = c.getContext('2d');
+      const g = c.getContext('2d', { willReadFrequently: true });
       g.drawImage(img, 0, 0, 64, 32);
       const d = g.getImageData(0, 0, 64, 32).data;
       let summe = 0, quadrat = 0, n = 0, hell = 0, bunt = 0;
@@ -3541,6 +3597,17 @@
     return v;
   }
 
+  let vorbauTimer = 0, vorbauJetzt = false;
+  function vorbauen() {
+    if (ansicht !== A.LISTE || seite.raster || P.offen || T.offen) return;
+    if (Date.now() - letzteZeit < 400) {   // es wird noch geblättert
+      vorbauTimer = setTimeout(vorbauen, 450);
+      return;
+    }
+    vorbauJetzt = true;
+    try { reihenZeichnen(); } finally { vorbauJetzt = false; }
+  }
+
   function reihenZeichnen() {
     const s = seite, cont = el.reihen;
     let neu = false;
@@ -3566,6 +3633,14 @@
       const nah = !s.leer && i >= s.akt - 1 && i <= s.akt + 2;
       if (!nah) {
         if (r.el) r.el.style.display = 'none';
+        continue;
+      }
+      if (i > s.akt + 1 && !vorbauJetzt && (!r.el || r.gebaut !== r.version || r.platzhalter)) {
+        // Die übernächste Reihe sieht man noch nicht: Ihre bis zu 13 Poster erst holen und entpacken, wenn die Bewegung
+        // fertig ist – sonst ruckelt genau das Runterblättern (24.12.2026)
+        if (r.el) r.el.style.display = 'none';
+        clearTimeout(vorbauTimer);
+        vorbauTimer = setTimeout(vorbauen, 450);
         continue;
       }
       if (!r.el) reiheBauen(r);
@@ -3851,7 +3926,12 @@
       img.alt = '';
       img.style.opacity = '0';
       img.style.transition = 'opacity .15s';
-      img.onload = function () {
+      img.onload = function zeigen() {
+        if (!img.isConnected) return;                       // schon weitergeblättert
+        if (logoArt[lurl] === undefined && Date.now() - letzteZeit < 260) {
+          setTimeout(zeigen, 90);                           // unbekanntes Logo: erst prüfen, wenn man stehen bleibt (24.12.2026)
+          return;
+        }
         logoPruefen(img, lurl);
         img.style.opacity = '1';
       };
@@ -4042,20 +4122,33 @@
       fertig(seiten[e.Id]);
       return;
     }
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = function () {
-      let b = null;
-      try {
-        b = seiteMalen(img, KAT.stand && KAT.stand.bereich[e.Id]);
-        seiten[e.Id] = b;
-        seitenFolge = seitenFolge.filter(function (i) { return i !== e.Id; }).concat(e.Id);
-        while (seitenFolge.length > (LEICHT ? 2 : 3)) delete seiten[seitenFolge.shift()];
-      } catch (x) { b = null; }
-      fertig(b);
+    // eigene Adresse: dasselbe Bild liegt sonst ohne CORS-Freigabe im Zwischenspeicher
+    seiteBildHolen(hintergrundUrl(e) + '&seite=1').then(async function (img) {
+      const b = await seiteMalen(img, KAT.stand && KAT.stand.bereich[e.Id]);
+      if (img.close) img.close();
+      seiten[e.Id] = b;
+      seitenFolge = seitenFolge.filter(function (i) { return i !== e.Id; }).concat(e.Id);
+      while (seitenFolge.length > (LEICHT ? 2 : 3)) delete seiten[seitenFolge.shift()];
+      return b;
+    }).catch(function () { return null; }).then(fertig);
+  }
+
+  /** Bild fertig entpackt holen. createImageBitmap entpackt nebenher, mit einem <img> stünde dafür die Oberfläche still (24.12.2026). */
+  function seiteBildHolen(url) {
+    const alsBild = function () {
+      return new Promise(function (ok, nein) {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = function () { ok(img); };
+        img.onerror = nein;
+        img.src = url;
+      });
     };
-    img.onerror = function () { fertig(null); };
-    img.src = hintergrundUrl(e) + '&seite=1';   // eigene Adresse: dasselbe Bild liegt sonst ohne CORS-Freigabe im Zwischenspeicher
+    if (!window.createImageBitmap) return alsBild();
+    return fetch(url).then(function (r) {
+      if (!r.ok) throw new Error('Bild ' + r.status);
+      return r.blob();
+    }).then(function (b) { return createImageBitmap(b); }).catch(alsBild);
   }
 
   function leinwand(b, h) {
@@ -4077,23 +4170,29 @@
     return { x: Math.min(930, Math.max(1345 - m * w, 830 - l * w, 1920 - w)), w: w, h: w * 9 / 16, aus: Math.min(470, Math.max(230, l * w * 1.35)) };
   }
 
-  function seiteMalen(img, bereich) {
+  // In Schritten mit einem Bild Pause dazwischen, sonst stand der LG beim Öffnen 0,3 bis 1 s (24.12.2026). Die kleinen Leinwände
+  // liegen im normalen Speicher (willReadFrequently), damit das Weichzeichnen sie nicht erst aus der Grafikkarte zurückholen muss.
+  async function seiteMalen(img, bereich) {
+    const pause = function () { return new Promise(beimNaechstenBild); }, lesbar = { willReadFrequently: true };
     const g = seiteLage(bereich), ziel = leinwand(1920, 1080), c = ziel.getContext('2d');
     c.fillStyle = '#050608';
     c.fillRect(0, 0, 1920, 1080);
     c.imageSmoothingQuality = 'high';
     // 1. Farben des Films über den ganzen Bildschirm: winzig klein, mehrfach verwischt, wieder groß
-    const mitte = leinwand(320, 180), mc = mitte.getContext('2d'), klein = leinwand(64, 36), kc = klein.getContext('2d');
+    const mitte = leinwand(160, 90), mc = mitte.getContext('2d', lesbar), klein = leinwand(64, 36), kc = klein.getContext('2d', lesbar);
     kc.drawImage(img, 0, 0, 64, 36);
     seiteWeich(kc, 64, 36, 3, 3, 1, 1);
-    mc.drawImage(klein, 0, 0, 320, 180);
-    seiteWeich(mc, 320, 180, 7, 2, 1.3, 0.56);
+    mc.drawImage(klein, 0, 0, 160, 90);
+    await pause();
+    seiteWeich(mc, 160, 90, 3, 2, 1.3, 0.56);
     c.drawImage(mitte, -160, -90, 2240, 1260);
+    const farbe = seiteAkzent(img);
+    await pause();
     c.fillStyle = 'rgba(5,6,8,.36)';
     c.fillRect(0, 0, 1920, 1080);
     // 2. das Szenenbild rechts, links und unten weich auslaufend
     const b = leinwand(1920 - Math.floor(g.x), Math.ceil(g.h)), d = b.getContext('2d'), dx = g.x - Math.floor(g.x);
-    const iw = img.naturalWidth, ih = img.naturalHeight, sk = Math.max(g.w / iw, g.h / ih);
+    const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height, sk = Math.max(g.w / iw, g.h / ih);
     d.imageSmoothingQuality = 'high';
     d.save();
     d.beginPath();
@@ -4111,6 +4210,7 @@
     verlauf(dx, 0, dx + g.aus, 0, [[0, 0], [0.25, 0.16], [0.6, 0.6], [1, 1]]);
     verlauf(0, g.h - 250, 0, g.h, [[0, 1], [0.4, 0.72], [0.76, 0.22], [1, 0]]);
     c.drawImage(b, Math.floor(g.x), 0);
+    await pause();
     // 3. links und unten etwas dunkler, damit Text und „Passt dazu“ gut lesbar sind
     let v = c.createLinearGradient(0, 0, 1000, 0);
     v.addColorStop(0, 'rgba(5,6,8,.52)');
@@ -4135,7 +4235,7 @@
     c.fillStyle = c.createPattern(korn, 'repeat');
     c.fillRect(0, 0, 1920, 1080);
     ziel.className = 'seite-bild';
-    return { leinwand: ziel, farbe: seiteAkzent(img) };
+    return { leinwand: ziel, farbe: farbe };
   }
 
   /** Weichzeichnen (Mittelwert über r Pixel, mehrere Durchgänge) und dabei Sättigung und Helligkeit ändern. */
@@ -4176,7 +4276,7 @@
 
   /** Heller Farbton passend zum Film (für den Spruch): die häufigste kräftige Farbe des Bildes. */
   function seiteAkzent(img) {
-    const k = leinwand(96, 54), c = k.getContext('2d'), topf = new Float32Array(36);
+    const k = leinwand(96, 54), c = k.getContext('2d', { willReadFrequently: true }), topf = new Float32Array(36);
     c.drawImage(img, 0, 0, 96, 54);
     const d = c.getImageData(0, 0, 96, 54).data;
     let summe = 0;
@@ -4722,6 +4822,16 @@
     }
     fokusGeaendert();
     if (typ(e) !== 'Movie') return;
+    if (!detailNeu && !KAT.stand) {
+      // Gleich nach dem Start fehlt der Filmkatalog noch – sobald er da ist, auf die neue Filmansicht wechseln (24.12.2026)
+      katalogLaden(600000).then(function () {
+        if (ansicht !== A.DETAIL || P.offen || T.offen || !detailEintrag || detailEintrag.Id !== e.Id || detailNeu || !neueAnsichtFuer(e)) return;
+        const knopf = detailKnopf;
+        filmZeigen(e);
+        detailKnopf = knopf;
+        zeichnen();
+      }, function () { /* dann bleibt es bei der alten Ansicht */ });
+    }
     trailerSuchen(e).then(function (tr) {
       if (tr && detailEintrag && detailEintrag.Id === e.Id) {
         detailTrailer = { id: e.Id, yt: tr.yt, titel: tr.titel };
@@ -5175,6 +5285,7 @@
   /** Pfeile in der Wand: frei in alle Richtungen, rechts am Zeilenende geht es in der nächsten Zeile weiter. */
   function wandTaste(k, r) {
     const s = seite, spalte = r.fokus;
+    szTaste = Date.now();
     if (k === TASTE.LINKS) {
       if (r.fokus > 0) r.fokus--;
       else if (wiederholung === 0) return leisteAuf();
@@ -6726,9 +6837,23 @@
   }
 
   document.addEventListener('keydown', function () { tasteZuletzt = Date.now(); }, true);
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) setTimeout(fassungPruefen, 2500); });
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) return;
+    const da = Date.now();
+    setTimeout(fassungPruefen, 2500);
+    // Fragt die App im selben Moment gerade nach Aufträgen, fällt der erste Blick aus: noch zweimal schauen, solange niemand drückt
+    [6000, 11000].forEach(function (ms) { setTimeout(function () { if (tasteZuletzt < da) fassungPruefen(); }, ms); });
+  });
   setInterval(function () { if (Date.now() - tasteZuletzt > 240000) fassungPruefen(); }, 600000);
-  setTimeout(fassungPruefen, 4000);        // der Stand, mit dem diese Seite läuft
+  // Der Stand, mit dem diese Seite läuft: gleich merken, auch wenn gerade etwas läuft. Früher erst nach 4 s und nur in Ruhe –
+  // klappte das nicht, hielt die App später die neue Fassung für ihre eigene und lud sich nicht neu (24.12.2026).
+  const standMerken = function () {
+    fassungHolen().then(function (f) {
+      if (f && !fassung) fassung = f;
+      else if (!f) setTimeout(standMerken, 5000);
+    });
+  };
+  setTimeout(standMerken, 1200);
 
   // ------------------------------------------------------------------ Start
 
