@@ -36,6 +36,14 @@ Eigene Oberfläche für die Filme auf dem Jellyfin-Server im Heimnetz (`http://1
   Bühne, sobald man kurz auf einer Kategorie steht oder sie öffnet. Die Dateien kommen vom Pi (`/share/kino/genre/`, Verzeichnis `genre.json`)
   und werden einmal in den Zwischenspeicher der App kopiert. Vor jedem Film, Trailer oder App-Wechsel wird der Decoder freigegeben (`aus()`),
   nach etwa 10 Minuten ohne Taste hält das Video an. Fehlt `genre.json`, erscheinen wie früher die gezeichneten Teilchen (`GenreEffekt.java`).
+  Seit 1.0.78 (24.12.2026) geht das Bild links weiter, und jede Kategorie hat ihren eigenen Schriftzug (`…_titel.webp`, `titel` in
+  `genre.json`): gleiche Schrift, Größe und Stelle, aber aus dem Stoff ihres Bildes (`schriftzug()` in `FilmeActivity.java`). Darüber
+  liegen nur helle Verläufe (`hell`). Ohne `titel` in `genre.json` bleibt alles wie davor: Text und dunkle Verläufe.
+- `Filmseite.java` – seit 1.0.78: Hintergrund der neuen Filmansicht (Szenenbild rechts mit eigenem Platz, links und unten auslaufend,
+  Farben des Films dahinter), einmal je Film gerechnet. Der Text dazu steht in `filmSeite()` (`FilmeActivity.java`), immer in denselben
+  Zeilen, unten „Passt dazu“. Welche Kategorien sie bekommen, sagt `ansicht` in `katalog.json`.
+- Breite Kacheln (Querformat) überall, wo man hineingeht (Kategorien, Sammlungen, Filmreihen, Gesehen): `quer`, `quer_reihen` und
+  `quer_einzeln` in `katalog.json`. Beim Durchblättern bleibt alles hochkant.
 - `Bilder.java` – sparsamer Bildlader (RGB_565, 40 MB Zwischenspeicher), weil der Fernseher nur 2,4 GB Arbeitsspeicher hat.
 
 ## Bauen

@@ -379,7 +379,10 @@ public class FilmeActivity extends Activity {
         final java.io.File ablage = getCacheDir();
         Thread t = new Thread(() -> {
             GenreVideo.laden(ablage);
-            h.post(() -> buehne.invalidate());
+            h.post(() -> {
+                GenreVideo.titelVorab(bilder);
+                buehne.invalidate();
+            });
         }, "genre-videos");
         t.setPriority(Thread.MIN_PRIORITY);
         t.start();
@@ -1938,6 +1941,12 @@ public class FilmeActivity extends Activity {
             int i = r.fokus + d;
             if (i < 0 || i >= r.eintraege.size()) continue;
             JSONObject e = r.eintraege.get(i);
+            if ("BoxSet".equals(typ(e)) && !istFilmreihe(e) && Jellyfin.hintergrundTag(e) != null) {
+                // Nachbar-Kategorie: Hintergrund auf das Gerät, Schriftzug gleich in den Arbeitsspeicher
+                bilder.vorab(Jellyfin.genreHintergrund(e.optString("Id"), Jellyfin.hintergrundTag(e)));
+                bilder.laden(GenreVideo.titelUrl(e.optString("Name")), null);
+                continue;
+            }
             if (!"Movie".equals(typ(e))) continue;
             if (Jellyfin.hintergrundTag(e) != null) bilder.vorab(hintergrundUrl(e));
             String l = logoUrlFuer(e);
@@ -3206,6 +3215,9 @@ public class FilmeActivity extends Activity {
         private long blinkt;              // in so vielen Millisekunden wechselt der Strich im Suchfeld
         private boolean effektAn;         // die Genre-Szene bewegt sich: ruhig weiterzeichnen (ca. 25 Bilder pro Sekunde)
         private float filmA;              // 0..1: so weit ist das ruhige Bild der Kategorie ausgeblendet (darunter läuft ihr Video)
+        private float hell;               // 0..1: Kategorie mit neuem Hintergrund – nur ein Hauch dunkler Verlauf, sonst sieht man links nichts
+        private String titelWartet;       // Schriftzug, der gerade geladen wird, und seit wann
+        private long titelSeit;
         private JSONObject letzterFokus;
         private final Path[] symbole = new Path[LEISTE.length];
         private final Bitmap[] appSymbole = new Bitmap[APPS]; // echte App-Symbole (Spotify, Prime, Netflix, YouTube)
@@ -3641,16 +3653,21 @@ public class FilmeActivity extends Activity {
             float zielDetail = detail ? 1f : 0f;
             detailAnim = naeher(detailAnim, zielDetail, dt, 50);
             if (detailAnim != zielDetail) weiter = true;
-            // dunkle Verläufe unter der Schrift; im fertigen Bild der neuen Filmansicht stecken sie schon drin
+            // dunkle Verläufe unter der Schrift; im fertigen Bild der neuen Filmansicht stecken sie schon drin. Bei den Kategorien geht das
+            // Bild links weiter und der Schriftzug leuchtet selbst: dort nur ein Hauch (Wunsch Lukas 23.12.2026, gleiche Werte in app.css)
+            float hs = ansicht == Ansicht.LISTE && bildNeu != null && GenreVideo.titel(szeneGenre) != null ? 1f : 0f;
+            hell = naeher(hell, hs, dt, 80);
+            if (hell != hs) weiter = true;
             int dunkel = Math.round(255 * (seiteDa ? 1f - blend : 1f));
             if (dunkel > 0) {
                 p.setAlpha(dunkel);
-                p.setShader(new LinearGradient(0, 0, 1250, 0, new int[]{0xF2050608, 0x99050608, 0x00050608},
-                        new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+                p.setShader(new LinearGradient(0, 0, 1250, 0, new int[]{dunkel(0xF2, 0x80, hell), dunkel(0x99, 0x4D, hell), 0x00050608},
+                        new float[]{0f, Ani.mix(0.55f, 0.5f, hell), 1f}, Shader.TileMode.CLAMP));
                 c.drawRect(0, 0, 1920, 1080, p);
-                p.setShader(new LinearGradient(0, 1080, 0, 420, new int[]{0xFA050608, 0xB3050608, 0x00050608},
-                        new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
-                c.drawRect(0, 420, 1920, 1080, p);
+                float ab = Ani.mix(420, 480, hell);
+                p.setShader(new LinearGradient(0, 1080, 0, ab, new int[]{dunkel(0xFA, 0xEB, hell), dunkel(0xB3, 0x9E, hell), 0x00050608},
+                        new float[]{0f, Ani.mix(0.45f, 0.5f, hell), 1f}, Shader.TileMode.CLAMP));
+                c.drawRect(0, ab, 1920, 1080, p);
                 p.setShader(null);
                 p.setAlpha(255);
             }
@@ -3708,6 +3725,11 @@ public class FilmeActivity extends Activity {
                 else filmInfo(c, e, detail);
             }
             return weiter;
+        }
+
+        /** Fast-Schwarz mit einer Deckkraft zwischen a (k = 0) und b (k = 1). */
+        private int dunkel(int a, int b, float k) {
+            return Math.round(Ani.mix(a, b, k)) << 24 | 0x050608;
         }
 
         /** Senkrechter Versatz einer (auch gebrochenen) Reihennummer. */
@@ -4000,14 +4022,14 @@ public class FilmeActivity extends Activity {
                 float kv = Ani.EASE.getInterpolation(Math.max(0f, Math.min(1f, s.kopfAnim)));
                 float kante = RASTER_OBEN_KLEIN + (SZENE_OBEN_GROSS - RASTER_OBEN_KLEIN) * kv + 14;
                 // weiter unten liegt die Zeile mit Name, Jahr und Auflösung über dem Motiv (bei Horror über dem Mond): dort dunkler
-                int a0 = Math.round(0x26 + (0xA6 - 0x26) * (1f - kv)), a1 = Math.round(0x33 + (0xB8 - 0x33) * (1f - kv));
-                p.setShader(new LinearGradient(0, 0, 0, kante, new int[]{a0 << 24 | 0x050608, a1 << 24 | 0x050608, 0xD9050608},
-                        new float[]{0f, 0.72f, 1f}, Shader.TileMode.CLAMP));
+                boolean neu = GenreVideo.titel(s.titel) != null;       // neuer Hintergrund mit Schriftzug: heller (wie in der Vorschau)
+                p.setShader(new LinearGradient(0, 0, 0, kante, new int[]{dunkel(0xA6, neu ? 0x1A : 0x26, kv),
+                        dunkel(0xB8, neu ? 0x26 : 0x33, kv), 0xD9050608}, new float[]{0f, 0.72f, 1f}, Shader.TileMode.CLAMP));
                 c.drawRect(0, 0, 1920, kante, p);
                 p.setShader(null);
                 p.setColor(0xD9050608);
                 c.drawRect(0, kante, 1920, 1080, p);
-                p.setShader(new LinearGradient(0, 0, 1000, 0, 0xA6050608, 0x00050608, Shader.TileMode.CLAMP));
+                p.setShader(new LinearGradient(0, 0, 1000, 0, neu ? dunkel(0xA6, 0x73, kv) : 0xA6050608, 0x00050608, Shader.TileMode.CLAMP));
                 c.drawRect(0, 0, 1000, kante, p);
                 p.setShader(null);
             } else {
@@ -4040,14 +4062,17 @@ public class FilmeActivity extends Activity {
             // Kopf: Name, darunter Zeitraum und Anzahl (nur gross), rechts das Foto im Fokus
             String name = s.poster ? s.titel : s.kopf != null ? ordnerName(s.kopf) : s.titel;
             float titelY = 80 + ((szene ? 206 : s.poster ? 108 : 190) - 80) * k;
-            gross.setTextSize(44 + (szene ? 46 : s.poster ? 24 : 40) * k);
-            gross.setShadowLayer(Ani.schatten(24), 0, 3, 0x80000000);
-            c.drawText(kuerzen(name, gross, s.poster ? 880 : 1180 + 520 * k), LINKS - 3, titelY, gross);
-            gross.clearShadowLayer();
-            gross.setTextSize(130);
+            float gr = 44 + (szene ? 46 : s.poster ? 24 : 40) * k;
+            if (!szene || !schriftzug(c, name, LINKS - 3, titelY, gr, 1f)) {
+                gross.setTextSize(gr);
+                gross.setShadowLayer(Ani.schatten(24), 0, 3, 0x80000000);
+                c.drawText(kuerzen(name, gross, s.poster ? 880 : 1180 + 520 * k), LINKS - 3, titelY, gross);
+                gross.clearShadowLayer();
+                gross.setTextSize(130);
+            }
             if (s.kopfInfo != null && !s.kopfInfo.isEmpty() && k > 0.02f) {
                 meta.setAlpha(Math.round(0xE6 * k));
-                c.drawText(s.kopfInfo, LINKS, titelY + (szene ? 56 : s.poster ? 48 : 62) * k, meta);
+                c.drawText(s.kopfInfo, LINKS, titelY + (szene ? 60 : s.poster ? 48 : 62) * k, meta);
                 meta.setAlpha(0xE6);
             }
             if (s.poster) {
@@ -5335,10 +5360,42 @@ public class FilmeActivity extends Activity {
             return y + 58;
         }
 
+        /**
+         * Eigener Schriftzug einer Kategorie statt der normalen Schrift (seit 24.12.2026, Wunsch Lukas: Horror mit Spinnweben …), genau an
+         * derselben Stelle und gleich groß: x = Textanfang, y = Grundlinie, groesse = Schriftgröße. false = es gibt keinen, dann der Text.
+         */
+        private boolean schriftzug(Canvas c, String genre, float x, float y, float groesse, float alpha) {
+            float[] t = GenreVideo.titel(genre);
+            String url = t != null ? GenreVideo.titelUrl(genre) : null;
+            if (url == null || bilder.fehlgeschlagen(url)) return false;
+            Bitmap b = bilder.sofort(url);
+            if (b == null) {
+                // liegt meistens schon auf dem Fernseher und ist gleich da: so lange nichts zeigen, sonst blitzt kurz die normale Schrift auf
+                if (!url.equals(titelWartet)) {
+                    titelWartet = url;
+                    titelSeit = jetztMs();
+                }
+                bilder.laden(url, (u, bm) -> invalidate());
+                if (jetztMs() - titelSeit > 500) return false;
+                postInvalidateDelayed(520);
+                return true;
+            }
+            titelWartet = null;
+            float f = groesse / 130f;
+            r.set(x - t[2] * f, y - t[3] * f, x + (t[0] - t[2]) * f, y + (t[1] - t[3]) * f);
+            p.setAlpha(Math.round(255 * alpha));
+            c.drawBitmap(b, null, r, p);
+            p.setAlpha(255);
+            return true;
+        }
+
         private void kategorieInfo(Canvas c, JSONObject e) {
-            gross.setShadowLayer(Ani.schatten(30), 0, 4, 0x66000000);
-            c.drawText(istFilmreihe(e) ? reihenName(e) : e.optString("Name"), LINKS - 6, 330, gross);
-            gross.clearShadowLayer();
+            // der Schriftzug blendet in etwa einer Achtelsekunde ein (fokusZoom läuft nach jedem Wechsel von 1 auf 1,1)
+            if (istFilmreihe(e) || !schriftzug(c, e.optString("Name"), LINKS - 6, 330, 130, Math.max(0f, Math.min(1f, (fokusZoom - 1f) / 0.095f)))) {
+                gross.setShadowLayer(Ani.schatten(30), 0, 4, 0x66000000);
+                c.drawText(istFilmreihe(e) ? reihenName(e) : e.optString("Name"), LINKS - 6, 330, gross);
+                gross.clearShadowLayer();
+            }
             int n = e.optInt("ChildCount", 0);
             if (n > 0 && "Sammlungen".equals(typ(e))) c.drawText(n == 1 ? "1 Filmreihe" : n + " Filmreihen", LINKS, 400, meta);
             else if (n > 0) c.drawText(n == 1 ? "1 Film" : n + " Filme", LINKS, 400, meta);

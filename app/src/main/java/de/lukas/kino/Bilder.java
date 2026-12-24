@@ -147,6 +147,7 @@ final class Bilder {
 
     /** Nur auf das Gerät holen, nicht in den Arbeitsspeicher (Hintergründe der Nachbarn: beim Weiterblättern sofort da). */
     void vorab(final String url) {
+        if (url == null) return;
         final File f = datei(url);
         if (f == null || cache.get(url) != null || f.exists()) return;
         synchronized (wartend) {
@@ -244,8 +245,12 @@ final class Bilder {
         // Logos brauchen Transparenz, alles andere spart mit RGB_565 die Haelfte.
         // Ausnahme: die gezeichneten Genre-Bilder (in der Adresse an quality=96 zu erkennen). Ihre weichen Farbverlaeufe
         // zeigen mit RGB_565 deutliche waagerechte Streifen (Meldung Lukas 16.11.2026) – sie brauchen die volle Farbtiefe.
-        boolean fein = url.contains("/Images/Logo") || url.contains(Jellyfin.FEIN);
+        // Auch die Schriftzüge der Kategorien sind durchsichtig. Sie liegen doppelt so groß auf dem Pi (für die LG-Fernseher),
+        // hier reicht die halbe Größe: die Bühne ist 1920 breit.
+        boolean titel = url.contains(GenreVideo.TITEL);
+        boolean fein = titel || url.contains("/Images/Logo") || url.contains(Jellyfin.FEIN);
         o.inPreferredConfig = fein ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565;
+        if (titel) o.inSampleSize = 2;
         Bitmap b = BitmapFactory.decodeByteArray(daten, 0, daten.length, o);
         int k = url.indexOf("#karte=");
         if (b != null && k >= 0 && b.getWidth() > b.getHeight()) {

@@ -2491,9 +2491,10 @@
       + '<div class="ebene" id="bgs"><div class="bg"></div><div class="bg"></div></div>'
       + '<div class="ebene" id="szfilm"></div>'
       + '<div class="ebene" id="verlauf"></div>'
+      + '<div class="ebene" id="verlauf2"></div>'
       + '<div class="ebene" id="fx"></div>'
       + '<div class="ebene" id="liste"><div id="reihen"></div><div id="info"></div><div class="ebene aus" id="fs"></div></div>'
-      + '<div class="ebene aus" id="wand"><div class="w-kopf"><div class="w-name"></div><div class="w-info"></div>'
+      + '<div class="ebene aus" id="wand"><div class="w-kopf"><div class="w-name"></div><div class="w-titel"></div><div class="w-info"></div>'
       + '  <div class="w-rechts"></div></div><div class="w-fenster"><div class="w-gitter"></div><div class="w-leer"></div></div></div>'
       + '<div class="ebene aus" id="suche">'
       + '  <div class="glas feld">' + svg(SYMBOLE[0]) + '<div class="text"></div></div>'
@@ -2533,6 +2534,7 @@
     el.bgs = q('#bgs');
     el.szfilm = q('#szfilm');
     el.verlauf = q('#verlauf');
+    el.verlauf2 = q('#verlauf2');
     el.fx = q('#fx');
     el.liste = q('#liste');
     el.reihen = q('#reihen');
@@ -2583,6 +2585,7 @@
     el.bewerten = q('#bewerten');
     el.wand = q('#wand');
     el.wName = q('#wand .w-name');
+    el.wTitel = q('#wand .w-titel');
     el.wInfo = q('#wand .w-info');
     el.wRechts = q('#wand .w-rechts');
     el.wGitter = q('#wand .w-gitter');
@@ -3154,8 +3157,52 @@
       if (!o || !o.kategorien) return;
       GENRE = o.kategorien;
       genreStand = o.stand || '1';
+      infoSchluessel = '';                   // steht schon eine Kategorie da, bekommt sie gleich ihren Schriftzug
       if (bgGenre) zeichnen();
+      setTimeout(titelVorab, 4000);
     }).catch(function () { /* dann wie vorher */ });
+  }
+
+  // Eigener Schriftzug je Kategorie (seit 24.12.2026, Wunsch Lukas: Horror mit Spinnweben …): durchsichtiges Bild genau über der
+  // normalen Schrift, gleiche Stelle, gleiche Größe. genre.json: titel = {b, h: Größe, x: Rand links bis zum Textanfang, y: Grundlinie},
+  // alles in Bühnen-Pixeln bei 130 px Schrift. Der Text bleibt unsichtbar darunter und kommt zurück, falls das Bild fehlt.
+  // Gleich gebaut wie schriftzug() in FilmeActivity.java.
+
+  function genreTitel(genre) { return (genre && GENRE[genre] && GENRE[genre].titel) || null; }
+
+  function titelUrl(genre) { return '../genre/' + GENRE[genre].datei + '_titel.webp?v=' + genreStand; }
+
+  /** Schriftzug in ziel hängen (dort steht der Name in Größe groesse mit der Zeilenhöhe zeile). fehlt() läuft, wenn das Bild nicht kommt. */
+  function schriftzugDazu(ziel, genre, groesse, zeile, fehlt) {
+    const t = genreTitel(genre);
+    if (!t) return false;
+    const f = groesse / 130, grund = groesse * (zeile / 2 + 0.36377), img = new Image();   // Grundlinie von Inter Tight in der Zeile
+    img.className = 'schriftzug';
+    img.alt = '';
+    img.style.width = t.b * f + 'px';
+    img.style.height = t.h * f + 'px';
+    img.style.left = -t.x * f + 'px';
+    img.style.top = grund - t.y * f + 'px';
+    img.onerror = function () {
+      if (img.parentNode) img.parentNode.removeChild(img);
+      fehlt();
+    };
+    img.src = titelUrl(genre);
+    ziel.appendChild(img);
+    return true;
+  }
+
+  /** Alle Schriftzüge nacheinander in den Zwischenspeicher holen, damit beim Blättern keiner nachkommt. */
+  function titelVorab() {
+    const l = Object.keys(GENRE).filter(genreTitel);
+    const weiter = function () {
+      const g = l.shift();
+      if (!g || P.offen) return;
+      const img = new Image();
+      img.onload = img.onerror = function () { setTimeout(weiter, 60); };
+      img.src = titelUrl(g);
+    };
+    weiter();
   }
 
   function szFilmSetzen(genre) {
@@ -3203,6 +3250,11 @@
     const hub = wand ? 'translateY(-' + (seite.akt === 0 ? hubs[0] : hubs[1]) + 'px)' : '';
     el.bgs.style.transform = hub;
     el.wand.classList.toggle('szene', liste && wandMitSzene(seite));
+    // Kategorien mit neuem Hintergrund (das Bild geht links weiter): nur ein Hauch dunkler Verlauf, sonst sähe man links wieder nichts.
+    // In der geöffneten Kategorie bringt die Wand ihren eigenen mit (#wand.szene.hell).
+    const hell = liste && !!genreTitel(bgGenre);
+    el.verlauf.classList.toggle('hell', hell);
+    el.verlauf2.classList.toggle('an', hell && !wand);
     fxSetzen(liste && bgGenre && !GENRE[bgGenre] ? bgGenre : null);
     el.fx.style.transform = hub;
     szFilmSetzen(liste && bgGenre && !P.offen && !T.offen ? bgGenre : null);
@@ -3455,6 +3507,7 @@
     el.trailer.classList.toggle('aus', !T.offen);
     el.bgs.classList.toggle('aus', !(liste || suche));
     el.verlauf.classList.toggle('aus', !(liste || suche));
+    el.verlauf2.classList.toggle('aus', !(liste || suche));
     szeneAnwenden();
     const wand = liste && seite.raster && ansicht === A.LISTE;
     el.liste.classList.toggle('aus', !liste || wand);
@@ -4298,12 +4351,13 @@
   function kategorieInfo(box, e) {
     const g = div('i-gross', istFilmreihe(e) ? reihenName(e) : e.Name || '');
     g.style.marginTop = '66px';
+    if (!istFilmreihe(e) && schriftzugDazu(g, e.Name, 130, 1.02, function () { g.classList.remove('mit-bild'); })) g.classList.add('mit-bild');
     box.appendChild(g);
     const n = e.ChildCount || 0;
     if (n > 0) {
       const wort = typ(e) === 'Sammlungen' ? ['1 Filmreihe', ' Filmreihen'] : ['1 Film', ' Filme'];
       const z = div('i-zahl', n === 1 ? wort[0] : n + wort[1]);
-      z.style.marginTop = '8px';
+      z.style.marginTop = '24px';   // wie am TCL: unter die Lichterkette von „Kindheit“ und die Spinne von „Horror“
       box.appendChild(z);
     }
   }
@@ -5014,6 +5068,13 @@
     el.wand.classList.toggle('poster', !!s.poster);
     el.wand.classList.toggle('szene', ansicht === A.LISTE && wandMitSzene(s));
     el.wName.textContent = s.poster ? s.titel : s.kopf ? ordnerName(s.kopf) : s.titel;
+    const kat = ansicht === A.LISTE && wandMitSzene(s) && genreTitel(s.titel) ? s.titel : '';
+    el.wand.classList.toggle('hell', !!kat);
+    if (el.wTitel._kat !== kat + genreStand) {
+      el.wTitel._kat = kat + genreStand;
+      el.wTitel.innerHTML = '';
+      el.wand.classList.toggle('mit-titel', !!kat && schriftzugDazu(el.wTitel, kat, 90, 1.1, function () { el.wand.classList.remove('mit-titel'); }));
+    }
     el.wInfo.textContent = s.kopfInfo || '';
     // rechts: Aufnahmedatum und Nummer des Fotos im Fokus; in der Poster-Wand der Film im Fokus (die Poster haben keine Schrift)
     const f = fokusEintrag();

@@ -207,7 +207,7 @@ Läuft im File editor auf dem Pi (Kopie in `/config/kino_werkzeuge/`, Jellyfin-S
 - `einteilung [--los]` – jeder Film in genau einer der 16 Kategorien (neu: „Space“). Von Hand (`kategorien_filme.json` auf dem Pi,
   Schlüssel `tmdb:N`) > Filmreihe bleibt zusammen > `kategorien_modell.json` (aus den Hand-Entscheidungen gelernt: Genres und
   TMDB-Stichwörter). Die Filmreihen-Sammlungen bleiben unberührt.
-- `kacheln [--alle|--nur ID]` – Kacheln im Querformat (640x360) für die Kategorien in `KACHEL_KATEGORIEN`, bisher Horror: ein
+- `kacheln [--alle|--nur ID]` – Kacheln im Querformat (640x360) für alle Filme und Filmreihen (`KACHEL_KATEGORIEN`): ein
   Szenenbild ohne Schrift, unten abgedunkelt, das Film-Logo immer an derselben Stelle. Bildwahl je Film in `kacheln.json` auf dem Pi
   (`bild`, `fokus`, `zoom`, `hell`, `titel`, `ohne_logo`, `weiss`). Ergebnis unter `/share/kino/kacheln/`.
 - `katalog` – `/share/kino/katalog.json` für die Apps: je Film Kategorie, Themen, Leute, Filmreihe und Stand der Kachel. Die Themen
@@ -221,7 +221,11 @@ Je Kategorie ein hochkantes Bild und ein Video (1024 x 1536, 6 s, mit ChatGPT ge
 
 - `vorschau` = Blatt mit allen Ausschnitten, `bauen [Name …]` = alles, `kacheln` und `webp` = nur diese Teile. Vorlagen in `roh/`, Ergebnis in `aus/`
   (beides nicht im Repository). Braucht ffmpeg, OpenCV und Pillow.
-- Das Bild sitzt rechts, links geht es gespiegelt, weich und dunkel weiter (dort steht der Text). Ausschnitt und Versatz je Kategorie stehen in `KAT`.
+- Seit 24.12.2026 gilt die dritte Fassung: `genre2.py platte` malt das Bild links weiter (LaMa), `genre3.py` setzt es zusammen (Farben aus
+  dem Bild, `SCHUB` = Versatz in der geöffneten Kategorie), `bauen3.py` macht daraus `.mp4`, `.webp` und `_breit.jpg`. `titel.py` macht die
+  Schriftzüge (`_titel.webp`, doppelt so groß) und die Werte für `titel` in `genre.json`. `space_naht.py` nimmt bei „Space“ die Kante im
+  Nebel weg, `kategorien_blatt.py` zeigt alles auf einem Blatt. Fertig liegt das im Zweig `genre-medien`, Ordner `neu/`.
+- Fassung davor (23.12.2026): Das Bild sitzt rechts, links geht es gespiegelt, weich und dunkel weiter. Ausschnitt und Versatz stehen in `KAT`.
 - Die letzten 12 Bilder des Videos blenden in den Anfang über, dadurch hat die Schleife keinen Ruck.
 - Ergebnis: `genre/` (`genre.json`, je Kategorie `.mp4` 1920 x 1080 fürs TCL und `.webp` für die LG), `kachel/` (mit Name) und `breit/` für Jellyfin.
 - Die fertigen Dateien liegen im eigenen Zweig `genre-medien` (86 MB, ohne Verlauf, damit `filme` klein bleibt) und auf dem Pi unter

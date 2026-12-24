@@ -34,6 +34,17 @@ Verweise auf denselben Ordner):
 
 Wie am TCL: eine geöffnete Kategorie, Filmreihe oder „Gesehen“ ist eine Poster-Wand (`posterWandFuellen`, 9 Poster nebeneinander, `#wand.poster`), keine Reihen nach Jahren mehr. Genre-Kategorie = Sammlung mit Farbe in `FARBEN`, alles andere ist eine Filmreihe (`istFilmreihe`). Kachel „Sammlungen“ vorn in den Kategorien; im Genre steht eine Filmreihe als eine Kachel, wenn dort mindestens 2 ihrer Filme liegen. Einspielen: `werkzeuge/kino_web_patch_wand_1611.py` (Stand davor auf dem Pi: `app.js.bak_vor_wand2_16-11-2026`).
 
+## Neue Filmansicht, breite Kacheln, Schriftzüge der Kategorien (seit 24.12.2026)
+
+- Neue Filmansicht für alle Filme (`seiteZeichnen`, `seiteMalen`): Bild rechts mit eigenem Platz, Text links immer an derselben Stelle,
+  unten „Passt dazu“. Breite Kacheln überall, wo man hineingeht (Kategorien, Sammlungen, Filmreihen, Gesehen).
+- Beides schaltet der Pi frei: `"freigabe": true` in `/config/kino_werkzeuge/kacheln.json`, dann `python3 kino_katalog.py katalog`.
+  Zurück: Zeile wieder weg und nochmal `katalog` – die Apps brauchen dafür kein Update.
+- Kategorien: Das Bild geht links weiter, jede hat ihren eigenen Schriftzug (`schriftzugDazu`, `titel` in `genre.json`, Dateien
+  `…_titel.webp`). Darüber liegt der helle Verlauf `#verlauf2` statt `#verlauf`. Der Text bleibt als Rückfall unter dem Bild.
+- Schilder: jeder Film Blu-ray oder DVD (Tags „Blu-ray“, „Blu-ray 720p“, „DVD“, „DVD 720p“), daneben die Auflösung.
+- Stand davor auf dem Pi: `app.js.bak_vor_breit_24-12-2026`, `app.css.bak_vor_breit_24-12-2026`.
+
 ## Suche, eine Kategorie je Film, Querformat bei Horror (seit 23.12.2026)
 
 - Gleiche Suche wie am TCL (`Suche`, `Index` in `app.js`, siehe `Suche.java`): Themen, Leute, Kategorien, Jahrzehnte, Tippfehler. Tasten

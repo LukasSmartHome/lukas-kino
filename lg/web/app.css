@@ -77,6 +77,18 @@ body {
   transition: opacity .3s;
 }
 
+/* Kategorien mit neuem Hintergrund (seit 24.12.2026): das Bild geht links weiter, der Schriftzug leuchtet selbst – nur ein Hauch Verlauf.
+   Gleiche Werte wie „hell“ in FilmeActivity.java. */
+#verlauf2 {
+  opacity: 0;
+  background:
+    linear-gradient(90deg, rgba(5, 6, 8, .5) 0, rgba(5, 6, 8, .3) 625px, rgba(5, 6, 8, 0) 1250px),
+    linear-gradient(0deg, rgba(5, 6, 8, .92) 0, rgba(5, 6, 8, .62) 300px, rgba(5, 6, 8, 0) 600px);
+  transition: opacity .3s;
+}
+#verlauf2.an { opacity: 1; }
+#verlauf.hell { opacity: 0; }
+
 .leer-bg {
   background: radial-gradient(circle 1100px at 1500px 160px, #2A1F05 0%, #07080B 100%);
 }
@@ -339,6 +351,10 @@ body {
   text-shadow: 0 4px 30px rgba(0, 0, 0, .4);
   margin-left: -6px;
 }
+
+/* Eigener Schriftzug einer Kategorie: liegt genau über dem Namen, der Text hält nur noch den Platz */
+.i-gross.mit-bild { position: relative; color: transparent; text-shadow: none; }
+.schriftzug { position: absolute; display: block; max-width: none; pointer-events: none; }
 
 .i-gross.mittel { font-size: 120px; }
 .i-gross.klein { font-size: 84px; }
@@ -1404,8 +1420,9 @@ body {
   box-shadow: inset 0 0 0 4px rgba(255, 255, 255, .95);
 }
 .karte.wp .k-unten span { left: 14px; right: 14px; bottom: 12px; font-size: 22px; }
-/* ausgewählt und schon gesehen: weißer Rahmen außen um den grünen, damit man beides sieht */
-.karte.wp.fokus.gesehen:after { box-shadow: 0 0 0 4px rgba(255, 255, 255, .95); }
+/* ausgewählt und schon gesehen: weißer Rahmen außen, der grüne innen daneben (beide nach innen gezeichnet, außerhalb der Karte schneidet
+   der Browser alles ab – bis 24.12.2026 fehlte deshalb der weiße) */
+.karte.wp.fokus.gesehen:after { box-shadow: inset 0 0 0 4px rgba(255, 255, 255, .95), inset 0 0 0 9px #3DDC68; }
 
 /* ------------------------------------------------------------ Querformat-Wand wie bei Netflix (Test bei Horror, 23.12.2026) */
 
@@ -1445,8 +1462,27 @@ body {
     linear-gradient(90deg, rgba(5, 6, 8, .65) 0, rgba(5, 6, 8, 0) 1000px) 0 0 / 1920px 126px no-repeat,
     linear-gradient(180deg, rgba(5, 6, 8, .65) 0, rgba(5, 6, 8, .72) 80px, rgba(5, 6, 8, .85) 126px, rgba(5, 6, 8, .85) 100%);   /* dunkler: hier liegt die Schrift über dem Motiv */
 }
+#wand.szene.hell {
+  background:
+    linear-gradient(90deg, rgba(5, 6, 8, .45) 0, rgba(5, 6, 8, 0) 1000px) 0 0 / 1920px 386px no-repeat,
+    linear-gradient(180deg, rgba(5, 6, 8, .1) 0, rgba(5, 6, 8, .15) 280px, rgba(5, 6, 8, .85) 386px, rgba(5, 6, 8, .85) 100%);
+}
+#wand.szene.hell.klein {
+  background:
+    linear-gradient(90deg, rgba(5, 6, 8, .65) 0, rgba(5, 6, 8, 0) 1000px) 0 0 / 1920px 126px no-repeat,
+    linear-gradient(180deg, rgba(5, 6, 8, .65) 0, rgba(5, 6, 8, .72) 80px, rgba(5, 6, 8, .85) 126px, rgba(5, 6, 8, .85) 100%);
+}
 #wand.poster.szene .w-name { top: 120px; font-size: 90px; }
+/* Schriftzug der Kategorie: steht und bewegt sich genau wie .w-name */
+.w-titel {
+  position: absolute; left: 107px; top: 120px; width: 0; height: 0; transform-origin: 0 0; display: none;
+  transition: transform .24s cubic-bezier(.2, .8, .2, 1), top .24s cubic-bezier(.2, .8, .2, 1);
+}
+#wand.klein .w-titel { top: 38px; transform: scale(.5); }
+#wand.mit-titel .w-titel { display: block; }
+#wand.mit-titel .w-name { visibility: hidden; }
 #wand.poster.szene .w-info { top: 232px; }
+#wand.poster.szene.hell .w-info { top: 237px; }
 #wand.poster.szene .w-rechts { top: 312px; text-shadow: 0 2px 14px rgba(0, 0, 0, .9); }
 #wand.poster.szene .w-fenster { top: 358px; }
 #wand.poster.szene.klein .w-name { top: 38px; transform: scale(.5); }

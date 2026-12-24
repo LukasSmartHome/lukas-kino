@@ -53,9 +53,13 @@ final class GenreVideo {
     private static final long WARTEN = 420;                  // so lange muss man auf der Kategorie stehen bleiben
     private static final int RUNDEN = 110;                   // nach etwa zehn Minuten ohne Taste reicht es (Strom, Wärme)
 
+    /** So endet die Datei mit dem eigenen Schriftzug einer Kategorie (durchsichtiges Bild, doppelt so groß wie auf der Bühne). */
+    static final String TITEL = "_titel.webp";
+
     private static final class Eintrag {
         String datei;
         float gross, klein;
+        float[] titel;
     }
 
     // bleibt beim Verlassen des Filmbereichs erhalten
@@ -103,6 +107,26 @@ final class GenreVideo {
         return e == null ? GenreEffekt.wandHub(genre, gross) : gross ? e.gross : e.klein;
     }
 
+    /**
+     * Eigener Schriftzug der Kategorie (seit 24.12.2026, Horror mit Spinnweben …): {Breite, Höhe, Rand links bis zum Textanfang,
+     * Grundlinie} in Bühnen-Pixeln bei 130 px Schrift. null = keiner da, dann steht der Name in normaler Schrift. Zu diesen
+     * Kategorien gehören auch die neuen Hintergründe, die links weitergehen – darüber liegen dann nur helle Verläufe.
+     */
+    static float[] titel(String genre) {
+        Eintrag e = genre != null ? LISTE.get(genre) : null;
+        return e != null ? e.titel : null;
+    }
+
+    static String titelUrl(String genre) {
+        Eintrag e = genre != null ? LISTE.get(genre) : null;
+        return e != null && e.titel != null ? QUELLE + e.datei + TITEL + "?v=" + stand : null;
+    }
+
+    /** Alle Schriftzüge schon einmal auf den Fernseher holen, damit beim Blättern keiner nachkommt. */
+    static void titelVorab(Bilder bilder) {
+        for (String g : LISTE.keySet()) bilder.vorab(titelUrl(g));
+    }
+
     /** genre.json holen und die Videos nach und nach auf den Fernseher kopieren. Blockiert – nur im Hintergrund. */
     static void laden(File cache) {
         if (geladen > 0 && android.os.SystemClock.uptimeMillis() - geladen < 20 * 60_000L) return;
@@ -122,6 +146,9 @@ final class GenreVideo {
                 JSONArray s = x.optJSONArray("schub");
                 e.gross = s != null ? (float) s.optDouble(0, 60) : 60;
                 e.klein = s != null ? (float) s.optDouble(1, 200) : 200;
+                JSONObject t = x.optJSONObject("titel");
+                if (t != null && t.optInt("b") > 0 && t.optInt("h") > 0)
+                    e.titel = new float[]{t.optInt("b"), t.optInt("h"), t.optInt("x"), t.optInt("y")};
                 LISTE.put(n, e);
                 da.add(n);
             }
