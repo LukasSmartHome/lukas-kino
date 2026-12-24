@@ -1875,8 +1875,11 @@ body {
 .fs-inhalt.hoch { top: 384px; -webkit-line-clamp: 5; }
 .fs-leute { position: absolute; left: 110px; width: 700px; font-size: 23px; line-height: 33px; font-weight: 500; color: rgba(255, 255, 255, .62); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fs-leute b { font-weight: 600; color: rgba(255, 255, 255, .86); }
+.fs-leute.mit-rip { display: flex; }
+.fs-leute.mit-rip b { max-width: 430px; margin-left: 6px; overflow: hidden; text-overflow: ellipsis; }
 .fs-rest { position: absolute; left: 110px; top: 639px; height: 33px; display: flex; align-items: center; font-size: 23px; font-weight: 600; color: rgba(255, 255, 255, .86); white-space: nowrap; }
 .fs-rest .bar { width: 220px; height: 7px; border-radius: 4px; background: rgba(255, 255, 255, .3); margin-right: 20px; overflow: hidden; }
+.fs-rest .rip { font-weight: 500; color: rgba(255, 255, 255, .62); }
 .fs-rest .bar i { display: block; height: 100%; background: #F2B705; border-radius: 4px; }
 #fs .i-knoepfe { position: absolute; left: 110px; top: 702px; margin: 0; opacity: 1; visibility: visible; transform: scale(.93); transform-origin: 0 0; transition: none; }
 .fs-titel2 { position: absolute; left: 110px; top: 826px; font-size: 27px; line-height: 34px; font-weight: 700; }

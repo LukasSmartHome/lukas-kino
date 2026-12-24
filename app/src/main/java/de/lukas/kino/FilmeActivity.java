@@ -4882,9 +4882,9 @@ public class FilmeActivity extends Activity {
             }
             String f = fsk(e.optString("OfficialRating", null));
             if (f != null) x = schild(c, f, x + 13, cy, 0, true);
-            String rip = tag(e, "Ripping-Station") ? " · Ripping-Station" : "";
-            if (dvd(e)) x = schild(c, "DVD" + rip, x + 13, cy, 0xFFC62828, false);
-            else if (bluray(e)) x = schild(c, "Blu-ray" + rip, x + 13, cy, 0xFF1565C0, false);
+            // „Ripping-Station“ steht hier unten neben der Regie: im Schild lief die Zeile bis über die Gesichter (frei ist nur bis 830)
+            if (dvd(e)) x = schild(c, "DVD", x + 13, cy, 0xFFC62828, false);
+            else if (bluray(e)) x = schild(c, "Blu-ray", x + 13, cy, 0xFF1565C0, false);
             String au = aufloesung(e);
             if (au != null) x = schild(c, au, x + 13, cy, 0x33FFFFFF, false);
             double bew = note(e);
@@ -4932,7 +4932,9 @@ public class FilmeActivity extends Activity {
             // Schauspieler und Regie; angefangene Filme zeigen statt der Regie, wie viel noch fehlt
             String mit = leute(voll, "Actor", 3), regie = leute(voll, "Director", 2);
             long pos = Jellyfin.position(e), ges = e.optLong("RunTimeTicks", 0);
-            if (!mit.isEmpty()) leuteZeile(c, "Mit ", mit, 622);
+            boolean rip = tag(e, "Ripping-Station");
+            float ende = LINKS;
+            if (!mit.isEmpty()) leuteZeile(c, "Mit ", mit, 622, 700);
             if (pos > 0 && ges > pos && !Jellyfin.gesehen(e)) {
                 RectF bar = new RectF(LINKS, 652, LINKS + 220, 659);
                 p.setColor(0x4DFFFFFF);
@@ -4940,9 +4942,17 @@ public class FilmeActivity extends Activity {
                 bar.right = LINKS + 220 * Jellyfin.fortschritt(e);
                 p.setColor(GELB);
                 c.drawRoundRect(bar, 4, 4, p);
+                sLeute.setTypeface(Schriften.gewicht(FilmeActivity.this, 600));
                 sLeute.setColor(0xDBFFFFFF);
-                c.drawText("noch " + dauer(ges - pos), LINKS + 240, grund(sLeute, 655), sLeute);
-            } else if (!regie.isEmpty()) leuteZeile(c, "Regie ", regie, 655);
+                String noch = "noch " + dauer(ges - pos);
+                c.drawText(noch, LINKS + 240, grund(sLeute, 655), sLeute);
+                ende = LINKS + 240 + sLeute.measureText(noch);
+            } else if (!regie.isEmpty()) ende = leuteZeile(c, "Regie ", regie, 655, rip ? 500 : 700);
+            if (rip) {
+                sLeute.setTypeface(Schriften.gewicht(FilmeActivity.this, 500));
+                sLeute.setColor(0x9EFFFFFF);
+                c.drawText((ende > LINKS ? "   ·   " : "") + "Ripping-Station", ende, grund(sLeute, 655), sLeute);
+            }
 
             // Knöpfe: dieselben wie sonst, etwas kleiner
             float kl = 0.93f;
@@ -4993,7 +5003,7 @@ public class FilmeActivity extends Activity {
             return x + w;
         }
 
-        private void leuteZeile(Canvas c, String was, String namen, float cy) {
+        private float leuteZeile(Canvas c, String was, String namen, float cy, float breite) {
             float y = grund(sLeute, cy);
             sLeute.setTypeface(Schriften.gewicht(FilmeActivity.this, 500));
             sLeute.setColor(0x9EFFFFFF);
@@ -5001,7 +5011,9 @@ public class FilmeActivity extends Activity {
             float x = LINKS + sLeute.measureText(was);
             sLeute.setTypeface(Schriften.gewicht(FilmeActivity.this, 600));
             sLeute.setColor(0xDBFFFFFF);
-            c.drawText(kuerzen(namen, sLeute, 700 - (x - LINKS)), x, y, sLeute);
+            String t = kuerzen(namen, sLeute, breite - (x - LINKS));
+            c.drawText(t, x, y, sLeute);
+            return x + sLeute.measureText(t);
         }
 
         /** Die ersten Namen einer Rolle (Actor, Director) aus der vollen Film-Auskunft. */

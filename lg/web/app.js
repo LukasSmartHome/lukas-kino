@@ -4289,7 +4289,8 @@
     if (d) dazu('', d);
     const fs = fsk(e.OfficialRating), au = aufloesung(e);
     if (fs) dazu('sch rand', fs);
-    if (qual) dazu(qual === 'DVD' ? 'sch dvd' : 'sch bluray', qual + ((e.Tags || []).indexOf('Ripping-Station') >= 0 ? ' · Ripping-Station' : ''));
+    // „Ripping-Station“ steht hier unten neben der Regie: im Schild lief die Zeile bis über die Gesichter (frei ist nur bis 830)
+    if (qual) dazu(qual === 'DVD' ? 'sch dvd' : 'sch bluray', qual);
     if (au) dazu('sch', au);
     if (note(e) > 0) dazu('stern', '★ ' + note(e).toFixed(1).replace('.', ','));
     k.appendChild(z);
@@ -4323,7 +4324,9 @@
       d.appendChild(b);
       d.style.top = oben + 'px';
       k.appendChild(d);
+      return d;
     };
+    let unten = null;
     const mit = leuteVon(voll, 'Actor', 3), regie = leuteVon(voll, 'Director', 2), pos = position(e), ges = e.RunTimeTicks || 0;
     if (mit) zeile('Mit ', mit, 606);
     if (pos > 0 && ges > pos && !gesehen(e)) {
@@ -4332,7 +4335,16 @@
       r.querySelector('i').style.width = (fortschritt(e) * 100) + '%';
       r.querySelector('span').textContent = 'noch ' + dauer(ges - pos);
       k.appendChild(r);
-    } else if (regie) zeile('Regie ', regie, 639);
+      unten = r;
+    } else if (regie) unten = zeile('Regie ', regie, 639);
+    if ((e.Tags || []).indexOf('Ripping-Station') >= 0) {
+      if (!unten) unten = zeile('', '', 639);
+      unten.classList.add('mit-rip');
+      const sp = document.createElement('span');
+      sp.className = 'rip';
+      sp.textContent = (unten.textContent ? '\u00a0\u00a0 · \u00a0\u00a0' : '') + 'Ripping-Station';
+      unten.appendChild(sp);
+    }
   }
 
   function knopfAusfuehren(x) {

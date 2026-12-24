@@ -37,7 +37,8 @@ Wie am TCL: eine geöffnete Kategorie, Filmreihe oder „Gesehen“ ist eine Pos
 ## Neue Filmansicht, breite Kacheln, Schriftzüge der Kategorien (seit 24.12.2026)
 
 - Neue Filmansicht für alle Filme (`seiteZeichnen`, `seiteMalen`): Bild rechts mit eigenem Platz, Text links immer an derselben Stelle,
-  unten „Passt dazu“. Breite Kacheln überall, wo man hineingeht (Kategorien, Sammlungen, Filmreihen, Gesehen).
+  unten „Passt dazu“. Breite Kacheln überall, wo man hineingeht (Kategorien, Sammlungen, Filmreihen, Gesehen). Text nur bis 830 px
+  (danach kommen Gesichter), deshalb steht „Ripping-Station“ hier neben der Regie statt im Schild (`.mit-rip`).
 - Beides schaltet der Pi frei: `"freigabe": true` in `/config/kino_werkzeuge/kacheln.json`, dann `python3 kino_katalog.py katalog`.
   Zurück: Zeile wieder weg und nochmal `katalog` – die Apps brauchen dafür kein Update.
 - Kategorien: Das Bild geht links weiter, jede hat ihren eigenen Schriftzug (`schriftzugDazu`, `titel` in `genre.json`, Dateien

@@ -41,7 +41,9 @@ Eigene Oberfläche für die Filme auf dem Jellyfin-Server im Heimnetz (`http://1
   liegen nur helle Verläufe (`hell`). Ohne `titel` in `genre.json` bleibt alles wie davor: Text und dunkle Verläufe.
 - `Filmseite.java` – seit 1.0.79: Hintergrund der neuen Filmansicht (Szenenbild rechts mit eigenem Platz, links und unten auslaufend,
   Farben des Films dahinter), einmal je Film gerechnet. Der Text dazu steht in `filmSeite()` (`FilmeActivity.java`), immer in denselben
-  Zeilen, unten „Passt dazu“. Welche Kategorien sie bekommen, sagt `ansicht` in `katalog.json`.
+  Zeilen, unten „Passt dazu“. Welche Kategorien sie bekommen, sagt `ansicht` in `katalog.json`. Text darf nur bis 830 px gehen, danach
+  kommen Gesichter: Die Zeile mit Jahr, Schildern und Note ist bei allen 904 Filmen höchstens 788 px breit. „Ripping-Station“ steht
+  deshalb hier nicht im Schild (44 Filme liefen bis 966 px), sondern unten neben der Regie. Beim Durchblättern bleibt es im Schild.
 - Breite Kacheln (Querformat) überall, wo man hineingeht (Kategorien, Sammlungen, Filmreihen, Gesehen): `quer`, `quer_reihen` und
   `quer_einzeln` in `katalog.json`. Beim Durchblättern bleibt alles hochkant.
 - `Bilder.java` – sparsamer Bildlader (RGB_565, 40 MB Zwischenspeicher), weil der Fernseher nur 2,4 GB Arbeitsspeicher hat.
