@@ -4026,9 +4026,11 @@ public class FilmeActivity extends Activity {
                 p.setShader(new LinearGradient(0, 0, 0, kante, new int[]{dunkel(0xA6, neu ? 0x1A : 0x26, kv),
                         dunkel(0xB8, neu ? 0x26 : 0x33, kv), 0xD9050608}, new float[]{0f, 0.72f, 1f}, Shader.TileMode.CLAMP));
                 c.drawRect(0, 0, 1920, kante, p);
-                p.setShader(null);
-                p.setColor(0xD9050608);
+                // darunter 85 % dunkel und bis zur Unterkante des (nach oben gerutschten) Bildes ganz dunkel, sonst sieht man dort einen Absatz
+                float ende = Math.max(kante + 40, 1078 + hubGezeigt);
+                p.setShader(new LinearGradient(0, kante, 0, ende, 0xD9050608, 0xFF050608, Shader.TileMode.CLAMP));
                 c.drawRect(0, kante, 1920, 1080, p);
+                p.setShader(null);
                 p.setShader(new LinearGradient(0, 0, 1000, 0, neu ? dunkel(0xA6, 0x73, kv) : 0xA6050608, 0x00050608, Shader.TileMode.CLAMP));
                 c.drawRect(0, 0, 1000, kante, p);
                 p.setShader(null);
@@ -4264,7 +4266,7 @@ public class FilmeActivity extends Activity {
                 sSchild.setAlpha(255);
                 sSchild.setTextSize(23);
             }
-            float f = Jellyfin.fortschritt(e);
+            float f = reihe ? 0f : Jellyfin.fortschritt(e);   // bei einer Filmreihe kein Balken (wie bei den Postern)
             if (f > 0.01f && f < 0.97f && !Jellyfin.gesehen(e)) {
                 RectF bar = new RectF(r.left + 14 * zoom, r.bottom - 12 * zoom, r.right - 14 * zoom, r.bottom - 7 * zoom);
                 p.setColor(0x80FFFFFF);

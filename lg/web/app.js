@@ -3249,6 +3249,8 @@
     const hubs = (GENRE[bgGenre] && GENRE[bgGenre].schub) || (FX[bgGenre] && FX[bgGenre].hub) || [100, 250];
     const hub = wand ? 'translateY(-' + (seite.akt === 0 ? hubs[0] : hubs[1]) + 'px)' : '';
     el.bgs.style.transform = hub;
+    // hier hört das nach oben gerutschte Bild auf: bis dahin wird die Wand ganz dunkel, sonst sieht man dort einen Absatz
+    el.wand.style.setProperty('--ende', (wand ? 1078 - (seite.akt === 0 ? hubs[0] : hubs[1]) : 1080) + 'px');
     el.wand.classList.toggle('szene', liste && wandMitSzene(seite));
     // Kategorien mit neuem Hintergrund (das Bild geht links weiter): nur ein Hauch dunkler Verlauf, sonst sähe man links wieder nichts.
     // In der geöffneten Kategorie bringt die Wand ihren eigenen mit (#wand.szene.hell).
@@ -5047,7 +5049,7 @@
       ziel.insertBefore(img, ziel.firstChild);
     }
     if (!fertig) mitName();
-    const f = fortschritt(e);
+    const f = reihe ? 0 : fortschritt(e);   // bei einer Filmreihe kein Balken (wie bei den Postern)
     if (f > 0.01 && f < 0.97 && !gesehen(e)) {
       const b = div('k-balken');
       b.innerHTML = '<i></i>';

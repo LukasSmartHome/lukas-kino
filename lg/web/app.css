@@ -1465,12 +1465,12 @@ body {
 #wand.szene.hell {
   background:
     linear-gradient(90deg, rgba(5, 6, 8, .45) 0, rgba(5, 6, 8, 0) 1000px) 0 0 / 1920px 386px no-repeat,
-    linear-gradient(180deg, rgba(5, 6, 8, .1) 0, rgba(5, 6, 8, .15) 280px, rgba(5, 6, 8, .85) 386px, rgba(5, 6, 8, .85) 100%);
+    linear-gradient(180deg, rgba(5, 6, 8, .1) 0, rgba(5, 6, 8, .15) 280px, rgba(5, 6, 8, .85) 386px, #050608 var(--ende, 1080px));
 }
 #wand.szene.hell.klein {
   background:
     linear-gradient(90deg, rgba(5, 6, 8, .65) 0, rgba(5, 6, 8, 0) 1000px) 0 0 / 1920px 126px no-repeat,
-    linear-gradient(180deg, rgba(5, 6, 8, .65) 0, rgba(5, 6, 8, .72) 80px, rgba(5, 6, 8, .85) 126px, rgba(5, 6, 8, .85) 100%);
+    linear-gradient(180deg, rgba(5, 6, 8, .65) 0, rgba(5, 6, 8, .72) 80px, rgba(5, 6, 8, .85) 126px, #050608 var(--ende, 1080px));
 }
 #wand.poster.szene .w-name { top: 120px; font-size: 90px; }
 /* Schriftzug der Kategorie: steht und bewegt sich genau wie .w-name */
